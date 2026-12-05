@@ -8,13 +8,16 @@ let html=read('index.html');
 const font=uri('assets/fonts/manrope.ttf','font/ttf');
 const art=uri('assets/hola-illustration.svg','image/svg+xml');
 const favicon=uri('assets/favicon.svg','image/svg+xml');
+const touchIcon=uri('assets/icon-192.png','image/png');
 const css=read('styles.css').replaceAll("url('assets/fonts/manrope.ttf')",`url('${font}')`);
 const app=read('app.js').replaceAll('src="assets/hola-illustration.svg"',`src="${art}"`);
 html=html.replace('<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">',`<link rel="icon" type="image/svg+xml" href="${favicon}">`)
+ .replace('<link rel="apple-touch-icon" href="assets/icon-192.png">',`<link rel="apple-touch-icon" href="${touchIcon}">`)
+ .replace(/  <link rel="manifest"[^\n]+\n/,'')
  .replace(/  <link rel="preload"[^\n]+\n/,'')
- .replace('  <link rel="stylesheet" href="styles.css">',`  <style>/*! Manrope font license:\n${read('assets/fonts/OFL.txt')}\n*/\n${css}</style>`)
- .replace('  <script defer src="assets/course-data.js"></script>','')
- .replace('  <script defer src="app.js"></script>','')
+ .replace(/  <link rel="stylesheet" href="styles\.css[^"]*">/,`  <style>/*! Manrope font license:\n${read('assets/fonts/OFL.txt')}\n*/\n${css}</style>`)
+ .replace(/  <script defer src="assets\/course-data\.js[^"]*"><\/script>/,'')
+ .replace(/  <script defer src="app\.js[^"]*"><\/script>/,'')
  .replace('</body>',`<script>${read('assets/course-data.js')}</script>\n<script>${app}</script>\n</body>`);
 fs.writeFileSync(path.join(root,'spanish-app/index.html'),html);
 console.log('Updated legacy entry: same Ruta application, self-contained.');
