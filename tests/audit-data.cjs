@@ -84,6 +84,18 @@ for (const lev of D.curriculum) {
         if (l.vocab.length < 12) bad(id, `A2 vocab < 12 (${l.vocab.length})`);
         if (l.rules.length < 2) bad(id, 'A2 rules < 2');
       }
+      if (lev.level === 'B1' && /^b1m/.test(id)) {
+        if (l.exercises.length !== 8 || counts.choice !== 4 || ['type','order','match','listen'].some(t => counts[t] !== 1)) bad(id, `B1 composition ${JSON.stringify(counts)}`);
+        if (l.vocab.length < 4 || l.rules.length < 3 || !str(l.writing)) bad(id, 'B1 teaching material incomplete');
+      }
+      if (lev.level === 'B2' && /^b2m/.test(id)) {
+        if (l.exercises.length !== 8 || counts.choice !== 4 || ['type','order','match','listen'].some(t => counts[t] !== 1)) bad(id, `B2 composition ${JSON.stringify(counts)}`);
+        if (l.vocab.length < 4 || l.rules.length < 3 || !str(l.writing)) bad(id, 'B2 teaching material incomplete');
+      }
+      if (lev.level === 'C1' && /^c1m/.test(id)) {
+        if (l.exercises.length !== 8 || counts.choice !== 4 || ['type','order','match','listen'].some(t => counts[t] !== 1)) bad(id, `C1 composition ${JSON.stringify(counts)}`);
+        if (l.vocab.length < 4 || l.rules.length < 3 || !str(l.writing)) bad(id, 'C1 teaching material incomplete');
+      }
       const blob = JSON.stringify(l);
       if (/undefined|\[object |\bNaN\b|TODO:|FIXME/.test(blob)) bad(id, 'suspicious token in data');
     }
@@ -91,6 +103,12 @@ for (const lev of D.curriculum) {
 }
 const a2meta = D.levels.find(l => l.code === 'A2');
 if (!a2meta?.syllabus || a2meta.syllabus.skills.length !== 18 || a2meta.syllabus.grammar.length !== 13) bad('A2', 'syllabus must list 18 skills and 13 grammar structures');
+const b1meta = D.levels.find(l => l.code === 'B1');
+if (!b1meta?.syllabus || b1meta.syllabus.skills.length !== 13 || b1meta.syllabus.grammar.length !== 12 || b1meta.syllabus.culture.length !== 4) bad('B1', 'syllabus must list 13 skills, 12 structures and 4 cultural topics');
+const b2meta = D.levels.find(l => l.code === 'B2');
+if (!b2meta?.syllabus || b2meta.syllabus.skills.length !== 19 || b2meta.syllabus.grammar.length !== 11 || b2meta.syllabus.culture.length !== 3) bad('B2', 'syllabus must list 19 skills, 11 structures and 3 cultural topics');
+const c1meta = D.levels.find(l => l.code === 'C1');
+if (!c1meta?.syllabus || c1meta.syllabus.skills.length !== 19 || c1meta.syllabus.grammar.length !== 23 || c1meta.syllabus.culture.length !== 2) bad('C1', 'syllabus must list 19 skills, 23 structures and 2 cultural topics');
 for (const [verb, times] of Object.entries(D.conjugations)) for (const [t, forms] of Object.entries(times)) if (!Array.isArray(forms) || forms.length !== 6 || forms.some(f => !str(f))) bad(`conj ${verb}`, `${t} invalid`);
 
 console.log(JSON.stringify(stats));

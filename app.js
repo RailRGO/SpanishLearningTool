@@ -69,10 +69,11 @@
   };
   const exType = e => e.type || 'choice';
   const normText = v => String(v ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¿¡?!,.;:«»"']/g, ' ').replace(/\s+/g, ' ').trim();
+  const normExact = v => String(v ?? '').toLowerCase().normalize('NFC').replace(/[¿¡?!,.;:«»"']/g, ' ').replace(/\s+/g, ' ').trim();
   function isCorrect(e, ans) {
     if (ans === null || ans === undefined) return false;
     const t = exType(e);
-    if (t === 'type') { const acc = (e.accept || [e.answer]).map(normText); return acc.includes(normText(ans)); }
+    if (t === 'type') { const normalizeAnswer = e.strictAccent ? normExact : normText; const acc = (e.accept || [e.answer]).map(normalizeAnswer); return acc.includes(normalizeAnswer(ans)); }
     if (t === 'order') return Array.isArray(ans) && ans.length === e.words.length && ans.map(i => e.words[i]).join(' ') === e.words.join(' ');
     if (t === 'match') return Array.isArray(ans) && ans.length === e.pairs.length && ans.every((v, i) => v === i);
     return ans === e.a;
@@ -149,7 +150,7 @@
   let storageOK = true, initialMessage = '';
 
   function defaultState() {
-    return {version:3, completed:[], xp:0, known:[], streak:0, lastDate:null, quizBest:{}, progress:{}, answerRewards:[], wordRewards:[], review:{}, reviewSession:null, practiceSession:null, practiceAwards:{}, activity:{}, notes:{}, completedAt:{}, settings:{goal:20, audio:true, voice:'es-ES', rate:.9, lang:'ru', freeNav:false}, startIndex:0, activeLesson:null, updatedAt:0};
+    return {version:3, curriculumRevision:4, completed:[], xp:0, known:[], streak:0, lastDate:null, quizBest:{}, progress:{}, answerRewards:[], wordRewards:[], review:{}, reviewSession:null, practiceSession:null, practiceAwards:{}, activity:{}, notes:{}, completedAt:{}, settings:{goal:20, audio:true, voice:'es-ES', rate:.9, lang:'ru', freeNav:false}, startIndex:0, activeLesson:null, updatedAt:0};
   }
   const validOrder = (order, length) => Array.isArray(order) && order.length === length && new Set(order).size === length && order.every(x => Number.isInteger(x) && x >= 0 && x < length);
 
@@ -161,7 +162,16 @@
     s.xp = Math.floor(num(raw.xp));
     s.streak = Math.floor(num(raw.streak, 0, 36500));
     s.lastDate = typeof raw.lastDate === 'string' && /^\d{4}-\d\d-\d\d$/.test(raw.lastDate) ? raw.lastDate : null;
-    s.startIndex = Math.floor(num(raw.startIndex, 0, flat.length - 1));
+    // Before B1 expansion, a placement index referred to this fixed v7 sequence.
+    // Preserve the chosen lesson (including B2–C2) rather than its old numeric offset.
+    const oldTail = ['b1u1l1','b1u1l2','b1u2l1','b1u2l2','b1u3l1','b1u3l2','b1u4l1','b2u1l1','b2u1l2','b2u2l1','b2u2l2','b2u3l1','c1u1l1','c1u1l2','c1u2l1','c2u1l1','c2u2l1'];
+    const savedIndex = Math.floor(num(raw.startIndex, 0, flat.length - 1));
+    const v2Tail = ['b2u1l1','b2u1l2','b2u2l1','b2u2l2','b2u3l1','c1u1l1','c1u1l2','c1u2l1','c2u1l1','c2u2l1'];
+    const v3Tail = ['c1u1l1','c1u1l2','c1u2l1','c2u1l1','c2u2l1'];
+    const previousLessonId = raw.curriculumRevision === 3 && savedIndex >= 122 ? v3Tail[savedIndex - 122]
+      : raw.curriculumRevision === 2 && savedIndex >= 90 ? v2Tail[savedIndex - 90]
+      : ![2, 3, 4].includes(raw.curriculumRevision) && savedIndex >= 59 ? oldTail[savedIndex - 59] : null;
+    s.startIndex = previousLessonId && byId[previousLessonId] ? byId[previousLessonId].index : savedIndex;
     s.activeLesson = byId[raw.activeLesson] ? raw.activeLesson : null;
     s.wordRewards = [...new Set([...(Array.isArray(raw.wordRewards) ? raw.wordRewards.filter(w => typeof w === 'string') : []), ...s.known])];
     s.answerRewards = [...new Set((Array.isArray(raw.answerRewards) ? raw.answerRewards : []).filter(k => typeof k === 'string' && k.length < 100))];
@@ -295,7 +305,7 @@
   let state = load();
   let cloud = loadCloud();
   let syncBusy = false, syncError = '', syncTimer = null, deferredInstallPrompt = null;
-  const ui = {route:{name:'home'}, vocabQuery:'', vocabLevel:'available', vocabStatus:'all', openModules:new Set(), closedModules:new Set(), placement:null, pendingImport:null, conjVerb:'hablar', conjTime:'presente', _qKey:null, orderDraft:[], matchDraft:[], matchSel:null, matchSelRight:null, typeDraft:'', visualTab:{}, trapAns:{}, trapRevealAll:new Set(), mediaReveal:new Set(), reelSub:'both', reelPlaying:null, reelLine:-1, theoryFocus:false, theoryStep:{}, speakResults:{}, speakListening:null, speakInterim:'', speakAudioUrl:{}, speakRecording:null, speakPractice:null, mediaFilter:'all'};
+  const ui = {route:{name:'home'}, vocabQuery:'', vocabLevel:'available', vocabStatus:'all', openModules:new Set(), closedModules:new Set(), placement:null, pendingImport:null, conjVerb:'hablar', conjTime:'presente', _qKey:null, orderDraft:[], matchDraft:[], matchSel:null, matchSelRight:null, typeDraft:'', visualTab:{}, trapAns:{}, trapRevealAll:new Set(), mediaReveal:new Set(), reelSub:'both', reelPlaying:null, reelLine:-1, theoryFocus:false, theoryStep:{}, speakResults:{}, speakListening:null, speakInterim:'', speakAudioUrl:{}, speakRecording:null, speakFilter:null, speakPage:0, mediaFilter:'all'};
   let lastInteraction = Date.now(), routeReady = false, saveWarningShown = false;
 
   function mergeStates(localRaw, remoteRaw) {
@@ -587,7 +597,7 @@
     if (name === 'course') return {name, level: DATA.levels.some(l => l.code === parts[1]) ? parts[1] : currentLevel()};
     if (name === 'lesson') return {name, id: parts[1]};
     if (name === 'vocab') return {name};
-    if (name === 'practice') return {name, mode: ['quiz', 'conj', 'speak', 'media'].includes(parts[1]) ? parts[1] : null};
+    if (name === 'practice') return {name, mode: ['quiz', 'conj', 'speak', 'media', 'shakira'].includes(parts[1]) ? parts[1] : null};
     return {name: 'notfound'};
   }
   function navigate(path) {
@@ -989,10 +999,10 @@
     const songOpen = ui.mediaReveal.has(songKey), memeOpen = ui.mediaReveal.has(memeKey);
     const ytUrl = m.song?.yt ? `https://www.youtube.com/results?search_query=${encodeURIComponent(m.song.yt)}` : '';
     return `<section class="media-unlock-section" aria-label="Живой испанский: песни и мемы">
-      ${compact ? '' : `<div class="media-unlock-head"><div><span class="schema-kicker">${icon('music', 14)} ЖИВОЙ ИСПАНСКИЙ · ТЫ УЖЕ ЭТО ПОНИМАЕШЬ!</span><h3>Посмотри, как твои новые знания работают в реальных песнях и мемах</h3></div><a class="text-link" href="#/practice/media">Вся медиатека ${icon('right', 13)}</a></div>`}
+      ${compact ? '' : `<div class="media-unlock-head"><div><span class="schema-kicker">${icon('music', 14)} ЖИВОЙ ИСПАНСКИЙ · ТЫ УЖЕ ЭТО ПОНИМАЕШЬ!</span><h3>Открой музыку и фразы для живой практики</h3></div><a class="text-link" href="#/practice/media">Вся медиатека ${icon('right', 13)}</a></div>`}
       <div class="media-cards-grid">
         ${m.song ? `<article class="media-card song-card">
-          <div class="media-card-top"><span class="media-badge song-badge${m.song.illustrative ? ' is-illustrative' : ''}" ${m.song.illustrative ? 'title="Учебная фраза в стиле песни, не дословная цитата — оригинал можно послушать по ссылке"' : ''}>${icon('music', 13)} ${m.song.illustrative ? 'Фраза в духе песни' : 'Строчка из хита'}</span><span class="media-artist">${esc(m.song.artist)} — «${esc(m.song.title)}»</span></div>
+          <div class="media-card-top"><span class="media-badge song-badge${m.song.illustrative ? ' is-illustrative' : ''}" ${m.song.educational ? 'title="Учебная фраза, не цитата из указанной песни"' : m.song.illustrative ? 'title="Учебная фраза в стиле песни, не дословная цитата — оригинал можно послушать по ссылке"' : ''}>${icon('music', 13)} ${m.song.educational ? 'Учебная фраза · не цитата' : m.song.illustrative ? 'Фраза в духе песни' : 'Строчка из хита'}</span><span class="media-artist">${m.song.educational ? 'Для прослушивания: ' : ''}${esc(m.song.artist)} — «${esc(m.song.title)}»</span></div>
           <blockquote class="song-lyric" lang="es">«${esc(m.song.lyric)}»</blockquote>
           <div class="song-phonetic">${esc(spanishToRuPhonetics(m.song.lyric))}</div>
           <div class="song-actions">
@@ -1005,13 +1015,13 @@
           ${songOpen ? `<div class="media-revealed"><strong>Перевод:</strong> ${esc(m.song.ru)}</div>` : `<button type="button" class="reveal-pill" data-action="reveal-media" data-key="${songKey}">${icon('eye', 14)}Сначала пойми сам — нажми, чтобы сверить перевод</button>`}
         </article>` : ''}
         ${m.meme ? `<article class="media-card meme-card">
-          <div class="media-card-top"><span class="media-badge meme-badge">${icon('smile', 13)} Испанский мем</span><button type="button" class="icon-button" data-action="speak" data-text="${esc(m.meme.top + '. ' + m.meme.bottom)}" aria-label="Озвучить мем">${icon('volume', 14)}</button></div>
+          <div class="media-card-top"><span class="media-badge meme-badge">${icon('smile', 13)} ${m.meme.dialogue ? 'Мини-диалог' : 'Испанский мем'}</span><button type="button" class="icon-button" data-action="speak" data-text="${esc(m.meme.top + '. ' + m.meme.bottom)}" aria-label="${m.meme.dialogue ? 'Озвучить диалог' : 'Озвучить мем'}">${icon('volume', 14)}</button></div>
           <div class="meme-canvas">
             <div class="meme-emoji" aria-hidden="true">${esc(m.meme.emoji || '😄')}</div>
             <p class="meme-top" lang="es">${esc(m.meme.top)}</p>
             <p class="meme-bottom" lang="es">${esc(m.meme.bottom)}</p>
           </div>
-          ${memeOpen ? `<div class="media-revealed">${esc(m.meme.ru)}</div>` : `<button type="button" class="reveal-pill" data-action="reveal-media" data-key="${memeKey}">${icon('smile', 14)}Понял шутку? Нажми для перевода и разбора</button>`}
+          ${memeOpen ? `<div class="media-revealed">${esc(m.meme.ru)}</div>` : `<button type="button" class="reveal-pill" data-action="reveal-media" data-key="${memeKey}">${icon('smile', 14)}${m.meme.dialogue ? 'Понял диалог? Нажми для перевода' : 'Понял шутку? Нажми для перевода и разбора'}</button>`}
         </article>` : ''}
       </div>
     </section>`;
@@ -1089,7 +1099,7 @@
     return `<article class="speak-studio-card ${res ? (res.score >= 80 ? 'is-great' : res.score >= 55 ? 'is-close' : 'is-retry') : ''}">
       <div class="speak-card-top">
         <span class="neutral-badge">${esc(indexLabel || item.context || 'Живая фраза')}</span>
-        ${res ? `<span class="pron-score-pill ${res.score >= 80 ? 'good' : res.score >= 55 ? 'mid' : 'low'}">${res.manual ? 'Отмечено вслух ✓' : `Произношение: ${res.score}%`}</span>` : ''}
+        ${res ? `<span class="pron-score-pill ${res.score >= 80 ? 'good' : res.score >= 55 ? 'mid' : 'low'}">${res.manual ? 'Отмечено вслух ✓' : `Совпадение текста: ${res.score}%`}</span>` : ''}
       </div>
       <p class="speak-cue">Скажи по-испански: <strong>${esc(item.ru)}</strong></p>
       <div class="speak-target-box">
@@ -1105,16 +1115,28 @@
       </div>
       ${isListening ? `<div class="live-speech-wave" role="status"><span class="wave-bars"><i></i><i></i><i></i><i></i></span><span>Говори чётко по-испански… ${ui.speakInterim ? `«${esc(ui.speakInterim)}»` : ''}</span></div>` : ''}
       ${res ? `<div class="pron-feedback">
-        ${res.error ? `<p class="pron-Fallback-msg">${esc(res.error)} <a class="text-link" href="${esc(location.href)}" target="_blank" rel="noopener">Открыть в отдельной вкладке Chrome ↗</a></p>` : res.heard ? `<p class="pron-heard">Распознано: <strong lang="es">«${esc(res.heard)}»</strong> ${res.score >= 80 ? '— отлично звучит! ¡Bravo!' : '— нажми на подсвеченные слова выше, чтобы услышать их по отдельности.'}</p>` : ''}
+        ${res.error ? `<p class="pron-Fallback-msg">${esc(res.error)} <a class="text-link" href="${esc(location.href)}" target="_blank" rel="noopener">Открыть в отдельной вкладке Chrome ↗</a></p>` : res.heard ? `<p class="pron-heard">Распознано: <strong lang="es">«${esc(res.heard)}»</strong> ${res.score >= 80 ? '— фраза распознана! ¡Bravo!' : '— нажми на подсвеченные слова выше, чтобы услышать их по отдельности.'}</p>` : ''}
         ${res.tips?.length ? `<ul class="pron-tips">${res.tips.map(t => `<li>${t}</li>`).join('')}</ul>` : ''}
         ${(!hasSR || res.error) && !res.manual ? `<div class="manual-pron-row"><span>Проговорил фразу вслух за диктором?</span><button type="button" class="btn btn-secondary btn-small" data-action="mark-pronounced" data-key="${esc(key)}" data-text="${esc(item.es)}">${icon('check', 14)}Да, произнёс уверенно</button></div>` : ''}
       </div>` : (!hasSR ? `<p class="pron-browser-hint">${icon('info', 14)}Для автоматического распознавания речи открой сайт в Google Chrome / Safari — или тренируйся методом «теневого повтора» (слушай эталон → записывай свой голос и сравнивай!).</p>` : '')}
     </article>`;
   }
 
+  // Keep existing entries and their keys stable, then add unique translated lines from the same lesson.
+  function lessonSpeakingItems(f) {
+    const items = [...(f.lesson.speaking || [])], seen = new Set(items.map(s => s.es.trim().toLocaleLowerCase('es')));
+    const add = (s, context) => {
+      if (!s || typeof s.es !== 'string' || !s.es.trim() || typeof s.ru !== 'string' || !s.ru.trim() || s.es.length > 180) return;
+      const key = s.es.trim().toLocaleLowerCase('es');
+      if (!seen.has(key)) { seen.add(key); items.push({es:s.es, ru:s.ru, context}); }
+    };
+    (f.lesson.dialogue || []).forEach(d => add(d, 'Реплика из диалога'));
+    (f.lesson.rules || []).forEach(r => (r.ex || []).forEach(e => add(e, 'Пример из теории')));
+    return items;
+  }
   function lessonSpeakHTML(f) {
-    const items = f.lesson.speaking || [];
-    return `<div class="lesson-objective">${icon('mic', 22)}<div><strong>ГОВОРИ ВСЛУХ И ПРОВЕРЯЙ ПРОИЗНОШЕНИЕ</strong><p>Слушай испанский ритм, нажимай «Проверить произношение» и говори в микрофон — умный анализатор подсветит каждое слово и подскажет секреты звуков.</p></div></div>
+    const items = lessonSpeakingItems(f);
+    return `<div class="lesson-objective">${icon('mic', 22)}<div><strong>ГОВОРИ ВСЛУХ И ПРОВЕРЯЙ ПРОИЗНОШЕНИЕ</strong><p>Здесь ${items.length} фраз из этого урока. Слушай, повторяй и проверяй себя; ещё больше фраз разных уровней — в <a class="text-link" href="#/practice/speak">общем тренажёре</a>.</p></div></div>
     <div class="speak-studio-list">${items.map((it, idx) => speakingCardHTML(it, `les:${f.lesson.id}:${idx}`, `Фраза ${idx + 1} из ${items.length} · ${it.context || 'Практика речи'}`)).join('')}</div>`;
   }
 
@@ -1122,8 +1144,8 @@
     const known = state.known.includes(w.es);
     return `<article class="word-card" data-word-card="${w.index}"><div class="word-card-top"><span class="neutral-badge">${w.level}</span><div class="word-card-icons"><button class="icon-button" data-action="pronounce-modal" data-text="${esc(w.es.split('/')[0].replace(/\([^)]*\)/g, '').trim())}" data-ru="${esc(w.ru || w.en)}" title="Проверить произношение" aria-label="Произнести: ${esc(w.es)}">${icon('mic', 14)}</button><button class="icon-button" data-action="speak" data-text="${esc(w.es)}" aria-label="Послушать: ${esc(w.es)}">${icon('volume', 15)}</button></div></div><h3 lang="es">${esc(w.es)}</h3><p class="word-en">${tr(w.ru || w.en, w.en)}</p><p class="word-ex" lang="es">${esc(w.ex || '')}</p>${w.ex ? `<div class="word-ex-row">${speakBtn(w.ex, 'Послушать пример')}</div>` : ''}<button class="known-btn ${known ? 'is-known' : ''}" data-action="toggle-known" data-word="${w.index}" aria-pressed="${known}">${icon(known ? 'checkCircle' : 'check', 14)}${known ? 'Уже знаю' : 'Отметить как знакомое'}</button></article>`;
   }
-  function lessonWordsHTML(f) { return `<div class="lesson-objective">${icon('headphones', 22)}<div><strong>СЛУШАЙ, ПОВТОРЯЙ, ЗАПОМИНАЙ</strong><p>Отметь знакомые слова, а новые произнеси вслух (иконка микрофона проверит произношение). Отметки не сбрасывают упражнения.</p></div></div><div class="vocab-grid lesson-vocab-grid">${f.lesson.vocab.map(v => wordCard(wordMap.get(v.es))).join('')}</div>`; }
-  function lessonNoteHTML(f) { return `<details class="note-details" ${state.notes[f.lesson.id] ? 'open' : ''}><summary>${icon('pen', 14)}Моя заметка к уроку</summary><textarea data-note="${f.lesson.id}" aria-label="Заметка к уроку" maxlength="10000" placeholder="Запиши пример или правило своими словами…">${esc(state.notes[f.lesson.id] || '')}</textarea><p class="note-hint">Сохраняется автоматически на этом устройстве.</p></details>`; }
+  function lessonWordsHTML(f) { return `<div class="lesson-objective">${icon('headphones', 22)}<div><strong>СЛУШАЙ, ПОВТОРЯЙ, ЗАПОМИНАЙ</strong><p>Отметь знакомые слова, а новые произнеси вслух (иконка микрофона проверит произношение). Отметки не сбрасывают упражнения.</p></div></div><div class="vocab-grid lesson-vocab-grid">${f.lesson.vocab.map(v => wordCard({...wordMap.get(v.es), ...v, level:f.level})).join('')}</div>`; }
+  function lessonNoteHTML(f) { return `${f.lesson.writing ? `<div class="info-note mt-20"><p><strong>Письменная практика · самостоятельно:</strong> ${esc(f.lesson.writing)} Ответ можно записать в заметке ниже. Автоматической проверки свободного текста нет.</p></div>` : ''}<details class="note-details" ${state.notes[f.lesson.id] ? 'open' : ''}><summary>${icon('pen', 14)}Моя заметка к уроку</summary><textarea data-note="${f.lesson.id}" aria-label="Заметка к уроку" maxlength="10000" placeholder="Запиши пример или правило своими словами…">${esc(state.notes[f.lesson.id] || '')}</textarea><p class="note-hint">Сохраняется автоматически на этом устройстве.</p></details>`; }
 
   function questionHTML(ex, order, answer, actionAttrs, number, total, score, source = '', attemptKey = 0) {
     const t = exType(ex), answered = answer !== null && answer !== undefined, correct = answered && isCorrect(ex, answer);
@@ -1142,7 +1164,7 @@
     let body = '';
     if (t === 'type') {
       const val = answered ? String(answer) : (ui.typeDraft || '');
-      body = `<div class="type-task"><label class="type-label" for="type-input"><span>Напиши по-испански</span>${ex.hint ? `<span class="type-hint">${esc(ex.hint)}</span>` : ''}</label><div class="type-row"><input id="type-input" class="type-input ${answered ? (correct ? 'correct' : 'wrong') : ''}" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Например: buenos días" value="${esc(val)}" ${answered ? 'disabled' : ''} data-type-input><button class="btn btn-primary" data-action="type-submit" ${actionAttrs} ${answered ? 'disabled' : ''}>Проверить ${icon('check', 15)}</button></div>${answered ? '' : `<div class="accent-bar" role="group" aria-label="Испанские символы">${ACCENT_CHARS.map(ch => `<button type="button" class="accent-key" data-action="type-char" data-char="${ch}" aria-label="Вставить ${ch}">${ch}</button>`).join('')}</div><p class="question-note">${icon('info', 14)}Регистр и знаки препинания не влияют на проверку. Нажми Enter или «Проверить».</p>`}</div>`;
+      body = `<div class="type-task"><label class="type-label" for="type-input"><span>Напиши по-испански</span>${ex.hint ? `<span class="type-hint">${esc(ex.hint)}</span>` : ''}</label><div class="type-row"><input id="type-input" class="type-input ${answered ? (correct ? 'correct' : 'wrong') : ''}" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Например: buenos días" value="${esc(val)}" ${answered ? 'disabled' : ''} data-type-input><button class="btn btn-primary" data-action="type-submit" ${actionAttrs} ${answered ? 'disabled' : ''}>Проверить ${icon('check', 15)}</button></div>${answered ? '' : `<div class="accent-bar" role="group" aria-label="Испанские символы">${ACCENT_CHARS.map(ch => `<button type="button" class="accent-key" data-action="type-char" data-char="${ch}" aria-label="Вставить ${ch}">${ch}</button>`).join('')}</div><p class="question-note">${icon('info', 14)}${ex.strictAccent ? 'Ударения и ñ учитываются; регистр и знаки препинания — нет.' : 'Регистр и знаки препинания не влияют на проверку.'} Нажми Enter или «Проверить».</p>`}</div>`;
     } else if (t === 'order') {
       const draft = answered ? answer : (ui.orderDraft || []);
       const used = new Set(draft);
@@ -1345,17 +1367,15 @@
     };
   }
   function speakPracticePool() {
-    const unlocked = flat.filter(f => isDone(f.lesson.id) || f.index <= nextIndex());
-    const src = unlocked.length ? unlocked : [flat[0]];
-    return src.flatMap(f => (f.lesson.speaking || []).map((s, idx) => ({...s, lid: f.lesson.id, level: f.level, lessonTitle: f.lesson.title, key: `prac:${f.lesson.id}:${idx}`})));
-  }
-  function ensureSpeakPractice(forceNew = false) {
-    if (!forceNew && Array.isArray(ui.speakPractice) && ui.speakPractice.length) return ui.speakPractice;
-    ui.speakPractice = shuffle(speakPracticePool()).slice(0, 6);
-    return ui.speakPractice;
+    const filter = ui.speakFilter || currentLevel();
+    const src = flat.filter(f => filter === 'all' || (filter === 'progress' ? (isDone(f.lesson.id) || f.index <= nextIndex()) : f.level === filter));
+    return src.flatMap(f => lessonSpeakingItems(f).map((s, idx) => ({...s, lid:f.lesson.id, level:f.level, lessonTitle:f.lesson.title, key:`prac:${f.lesson.id}:${idx}`})));
   }
   function renderSpeakPracticePage() {
-    const items = ensureSpeakPractice(false);
+    const filter = ui.speakFilter || currentLevel(), pool = speakPracticePool(), size = 6;
+    const pages = Math.max(1, Math.ceil(pool.length / size));
+    ui.speakPage = Math.max(0, Math.min(ui.speakPage, pages - 1));
+    const items = pool.slice(ui.speakPage * size, (ui.speakPage + 1) * size);
     const doneCount = items.filter(it => (ui.speakResults[it.key]?.score || 0) >= 65).length;
     const awardKey = dayString() + ':speak';
     if (doneCount >= Math.min(3, items.length) && items.length > 0 && !state.practiceAwards[awardKey]) {
@@ -1365,16 +1385,47 @@
       save();
       toast('Отличная разговорная разминка! +10 XP');
     }
+    const navigation = `<div class="speak-pagination" aria-label="Навигация по наборам фраз"><button type="button" class="btn btn-secondary btn-small" data-action="speak-page" data-dir="-1" ${ui.speakPage === 0 ? 'disabled' : ''}>${icon('left', 14)}Назад</button><span>Набор ${ui.speakPage + 1} из ${pages}</span><button type="button" class="btn btn-primary btn-small" data-action="speak-page" data-dir="1" ${ui.speakPage >= pages - 1 ? 'disabled' : ''}>Ещё фразы ${icon('right', 14)}</button></div>`;
     $('#page').innerHTML = `<a class="back-link" href="#/practice">${icon('left', 14)}К практике</a>
-    ${pageHeading('Тренажёр говорения и произношения', 'Слушай живой эталон, говори вслух и проверяй чёткость каждого испанского слова.', `<button type="button" class="btn btn-secondary btn-small" data-action="new-speak-practice">${icon('refresh', 14)}Новые 6 фраз</button>`)}
-    <div class="info-note mb-18">${icon('mic', 18)}<p>Произнеси минимум 3 фразы с результатом от 65%, чтобы получить ежедневный бонус <strong>+10 XP</strong>. Сейчас зачтено: <strong>${doneCount} из ${items.length}</strong>${state.practiceAwards[awardKey] ? ' · Бонус +10 XP сегодня получен ✓' : ''}.</p></div>
-    <div class="speak-studio-list">${items.map((it, i) => speakingCardHTML(it, it.key, `${it.level} · ${it.lessonTitle} · Фраза ${i + 1}`)).join('')}</div>`;
+    ${pageHeading('Тренажёр говорения и произношения', 'Выбирай уровень, слушай и повторяй фразы из диалогов и теории. Здесь можно тренироваться независимо от открытия уроков.')}
+    <div class="media-filter-bar speak-filters" role="group" aria-label="Выбор фраз для говорения">${[['progress','Мой прогресс'], ['all','Все уровни'], ...DATA.levels.map(l => [l.code,l.code])].map(([v,label]) => `<button type="button" class="visual-tab ${filter === v ? 'active' : ''}" data-action="speak-filter" data-value="${v}" aria-pressed="${filter === v}">${esc(label)}</button>`).join('')}</div>
+    <div class="info-note mb-18">${icon('mic', 18)}<p><strong>${pool.length} фраз</strong> в выбранном разделе · показаны ${pool.length ? ui.speakPage * size + 1 : 0}–${ui.speakPage * size + items.length}. В наборе зачтено: ${doneCount} из ${items.length}. За 3 фразы от 65% в одном наборе — +10 XP один раз в день${state.practiceAwards[awardKey] ? ' · сегодня получен ✓' : ''}. Процент показывает совпадение распознанного текста, а не оценку акцента; результат зависит от браузера.</p></div>
+    ${navigation}<div class="speak-studio-list">${items.map((it, i) => speakingCardHTML(it, it.key, `${it.level} · ${it.lessonTitle} · Фраза ${ui.speakPage * size + i + 1}`)).join('')}</div>${navigation}`;
+  }
+  // Song titles identify the listening material. Practice sentences are original, not lyrics.
+  const SHAKIRA_PRACTICE = [
+    {title:'Estoy aquí', titleRu:'Я здесь', focus:'Estar здесь выражает местонахождение: estoy = «я нахожусь».', es:'Estoy aquí y quiero aprender contigo.', ru:'Я здесь и хочу учиться вместе с тобой.'},
+    {title:'Pies descalzos, sueños blancos', titleRu:'Босые ноги, белые мечты', focus:'Pies и sueños — множественное число; прилагательные согласуются с существительными.', es:'Caminamos descalzos y soñamos en grande.', ru:'Мы идём босиком и мечтаем о большом.'},
+    {title:'Antología', titleRu:'Антология', focus:'Ударение в antología отмечено графически: í.', es:'Esta antología reúne recuerdos de muchos años.', ru:'Эта антология собирает воспоминания многих лет.'},
+    {title:'Ojos así', titleRu:'Такие глаза', focus:'Así означает «так» или «такой / такие» в контексте.', es:'Nunca había visto unos ojos así.', ru:'Я никогда прежде не видел таких глаз.'},
+    {title:'Suerte', titleRu:'Удача', focus:'Suerte — существительное женского рода: la suerte; ¡buena suerte! — пожелание удачи.', es:'Te deseo mucha suerte en tu viaje.', ru:'Желаю тебе большой удачи в путешествии.'},
+    {title:'Día de enero', titleRu:'Январский день', focus:'Día — существительное мужского рода; названия месяцев пишутся со строчной буквы.', es:'Un día de enero empezamos una nueva aventura.', ru:'Однажды в январе мы начали новое приключение.'},
+    {title:'Si te vas', titleRu:'Если ты уйдёшь', focus:'После si в реальном условии используется настоящее: si te vas…', es:'Si te vas temprano, llegarás a tiempo.', ru:'Если ты уйдёшь рано, ты успеешь вовремя.'},
+    {title:'Inevitable', titleRu:'Неизбежный / неизбежная', focus:'Прилагательное inevitable одинаково для мужского и женского рода в единственном числе.', es:'A veces el cambio es inevitable.', ru:'Иногда перемены неизбежны.'},
+    {title:'La bicicleta', titleRu:'Велосипед', focus:'La bicicleta — слово женского рода; en bicicleta — «на велосипеде».', es:'Vamos a la playa en bicicleta.', ru:'Поедем на пляж на велосипеде.'},
+    {title:'Chantaje', titleRu:'Шантаж', focus:'Chantaje — существительное мужского рода: el chantaje.', es:'No acepto el chantaje; prefiero hablar con calma.', ru:'Я не принимаю шантаж; предпочитаю спокойно поговорить.'},
+    {title:'Me enamoré', titleRu:'Я влюбилась / влюбился', focus:'Me enamoré — прошедшее время indefinido глагола enamorarse.', es:'Me enamoré de esta ciudad la primera vez que la vi.', ru:'Я влюбился в этот город, когда впервые его увидел.'},
+    {title:'Te felicito', titleRu:'Поздравляю тебя', focus:'Te — местоимение «тебя» перед глаголом felicito.', es:'Te felicito por haber terminado el curso.', ru:'Поздравляю тебя с окончанием курса.'},
+    {title:'Monotonía', titleRu:'Монотонность', focus:'Monotonía — женского рода; ударение на í.', es:'Queremos romper la monotonía con algo nuevo.', ru:'Мы хотим разбавить однообразие чем-то новым.'},
+    {title:'Acróstico', titleRu:'Акростих', focus:'Acróstico — слово с ударением на третьем слоге с конца, поэтому есть знак ударения.', es:'Escribí un acróstico con las letras de tu nombre.', ru:'Я написал акростих из букв твоего имени.'}
+  ];
+  function renderShakiraPage() {
+    $('#page').innerHTML = `<a class="back-link" href="#/practice/media">${icon('left', 14)}К медиатеке</a>
+      ${pageHeading('Испанский с Shakira', 'Разбирай названия песен, слушай оригиналы и тренируй полезные конструкции.')}
+      <div class="info-note mb-18">${icon('info', 18)}<p>Название песни — настоящий материал для разбора. Фразы для тренировки ниже специально составлены для урока, <strong>это не цитаты из песен</strong>. Ссылки ведут к поиску оригинальных записей на YouTube.</p></div>
+      <div class="shakira-grid">${SHAKIRA_PRACTICE.map((x, i) => `<article class="media-card song-card shakira-card">
+        <div class="media-card-top"><span class="media-badge song-badge">${icon('music',13)} Песня ${i + 1} из ${SHAKIRA_PRACTICE.length}</span></div>
+        <h2 lang="es">${esc(x.title)}</h2><p class="shakira-translation">${esc(x.titleRu)}</p>
+        <div class="media-spotlight">${icon('sparkles',14)}<span>${esc(x.focus)}</span></div>
+        <p class="shakira-label">УЧЕБНАЯ ФРАЗА · НЕ ЦИТАТА</p><p class="shakira-phrase" lang="es">${esc(x.es)}</p><p class="shakira-translation">${esc(x.ru)}</p>
+        <div class="song-actions">${speakBtn(x.es, 'Послушать учебную фразу')}<button type="button" class="speak-btn slow-btn" data-action="speak-slow" data-text="${esc(x.es)}">🐢 Медленно</button><button type="button" class="speak-btn mic-mini-btn" data-action="pronounce-modal" data-text="${esc(x.es)}" data-ru="${esc(x.ru)}">${icon('mic', 13)}<span>Произнести</span></button><a class="yt-link" href="https://www.youtube.com/results?search_query=${encodeURIComponent('Shakira ' + x.title)}" target="_blank" rel="noopener noreferrer">Найти песню ↗</a></div>
+      </article>`).join('')}</div>`;
   }
   function renderMediaHubPage() {
     const flt = ui.mediaFilter || 'unlocked';
     const list = flat.filter(f => flt === 'unlocked' ? (isUnlocked(f.index) || f.index <= nextIndex()) : flt === 'all' ? true : f.level === flt);
     $('#page').innerHTML = `<a class="back-link" href="#/practice">${icon('left', 14)}К практике</a>
-    ${pageHeading('Живой испанский: песни, мемы и сценки', 'То, ради чего ты учишь язык: открывай реальные строчки хитов, юмор и мини-диалоги, которые ты уже понимаешь!')}
+    ${pageHeading('Живой испанский: песни, мемы и сценки', 'Музыка, учебные фразы, юмор и мини-диалоги в понятном контексте.', `<a class="btn btn-primary btn-small" href="#/practice/shakira">${icon('music', 14)}Подборка Shakira ${icon('right', 14)}</a>`)}
     <div class="media-filter-bar" role="tablist">
       ${[['unlocked', 'Уже по силам мне'], ['all', `Все ${flat.length} уроков`], ...DATA.levels.map(l => [l.code, l.code])].map(([v, lbl]) => `<button type="button" class="visual-tab ${flt === v ? 'active' : ''}" data-action="set-media-filter" data-value="${v}">${esc(lbl)}</button>`).join('')}
     </div>
@@ -1390,6 +1441,7 @@
   function renderPractice(mode) {
     if (mode === 'speak') { renderSpeakPracticePage(); return; }
     if (mode === 'media') { renderMediaHubPage(); return; }
+    if (mode === 'shakira') { renderShakiraPage(); return; }
     if (mode) {
       if (!state.practiceSession || state.practiceSession.kind !== mode) {
         $('#page').innerHTML = `${pageHeading(mode === 'quiz' ? 'Вспомним изученное?' : 'Глаголы в твоём ритме.', 'Немного практики, чтобы знания стали увереннее.')}<div class="empty-state">${icon('target', 38)}<h2>Всё готово к тренировке</h2><p>${mode === 'quiz' ? 'Вопросы будут только из пройденных уроков. Если ты ещё не начинал курс — из первого открытого урока.' : 'Шесть форм одного глагола. Можно выбрать другой глагол и время на странице практики.'}</p><button class="btn btn-primary" data-action="${mode === 'quiz' ? 'start-quiz' : 'start-conj'}">Начать ${icon('right', 15)}</button></div>`;
@@ -1401,7 +1453,8 @@
     const pool = quizPool(), s = state.practiceSession;
     $('#page').innerHTML = `${pageHeading('Не просто знать. Уметь.', 'Закрепляй пройденное, тренируй произношение вслух и проверяй себя на реальных песнях и мемах.')}${s && !s.finished ? `<div class="info-note practice-resume-banner">${icon('clock', 18)}<p>У тебя есть незаконченная тренировка. <a class="text-link" href="#/practice/${s.kind}">Продолжить с задания ${s.index + 1} ${icon('right', 13)}</a></p></div>` : ''}<div class="practice-cards">
       <article class="practice-mode-card"><div class="mode-icon">${icon('mic', 24)}</div><h2>Говорение и произношение</h2><p>Произноси живые испанские фразы в микрофон: умный разбор подсветит каждое слово, покажет транскрипцию и даст записать свой голос.</p><div class="lesson-meta"><span>${icon('mic', 14)}Распознавание речи</span><span>${icon('star', 14)}+10 XP в день</span></div><a class="btn btn-primary" href="#/practice/speak">Тренировать речь ${icon('right', 16)}</a></article>
-      <article class="practice-mode-card"><div class="mode-icon mode-icon-warm">${icon('music', 24)}</div><h2>Песни, мемы и сценки</h2><p>Строчки из реальных испаноязычных хитов, понятные мемы и озвученные сценки к каждому уроку — убедись, сколько ты уже понимаешь!</p><div class="lesson-meta"><span>${icon('music', 14)}${flat.length} хитов и мемов</span><span>${icon('film', 14)}Живой контекст</span></div><a class="btn btn-secondary" href="#/practice/media">Открыть медиатеку ${icon('right', 16)}</a></article>
+      <article class="practice-mode-card"><div class="mode-icon mode-icon-warm">${icon('music', 24)}</div><h2>Песни, мемы и сценки</h2><p>Музыка, учебные фразы, понятные мемы и озвученные сценки к каждому уроку — убедись, сколько ты уже понимаешь!</p><div class="lesson-meta"><span>${icon('music', 14)}${flat.length} хитов и мемов</span><span>${icon('film', 14)}Живой контекст</span></div><a class="btn btn-secondary" href="#/practice/media">Открыть медиатеку ${icon('right', 16)}</a></article>
+      <article class="practice-mode-card"><div class="mode-icon mode-icon-warm">${icon('music', 24)}</div><h2>Испанский с Shakira</h2><p>14 песен: разбор названий, учебные фразы, озвучка и тренировка произношения.</p><a class="btn btn-secondary" href="#/practice/shakira">Открыть подборку ${icon('right', 16)}</a></article>
       <article class="practice-mode-card"><div class="mode-icon">${icon('target', 24)}</div><h2>Проверка по пройденному</h2><p>Только знакомые темы из завершённых уроков: выбор ответа и аудирование. После каждого шага — понятный разбор.</p><div class="lesson-meta"><span>${icon('clock', 14)}3–5 мин</span><span>${icon('checkCircle', 14)}${Math.min(pool.length, 10)} заданий</span></div><button class="btn btn-primary" data-action="start-quiz">Проверить себя ${icon('right', 16)}</button></article>
       <article class="practice-mode-card"><div class="mode-icon mode-icon-warm">${icon('pen', 23)}</div><h2>Глаголы без запинки</h2><p>Один глагол, одно время, все шесть лиц подряд с озвучкой. Лучший способ довести спряжения до автоматизма.</p><div class="mode-controls"><label>Глагол<select class="filter-select" data-conj="verb">${Object.entries(VERBS).map(([v, label]) => `<option value="${v}" ${ui.conjVerb === v ? 'selected' : ''}>${label}</option>`).join('')}</select></label><label>Время<select class="filter-select" data-conj="time">${Object.entries(TIMES).map(([t, label]) => `<option value="${t}" ${ui.conjTime === t ? 'selected' : ''}>${label}</option>`).join('')}</select></label></div><button class="btn btn-secondary" data-action="start-conj">Потренироваться ${icon('right', 16)}</button></article>
     </div><div class="info-note">${icon('info', 18)}<p>За успешную тренировку начисляется +10 XP один раз в день для каждого режима. Повторять можно сколько угодно.</p></div>${grammarHTML()}`;
@@ -2227,7 +2280,11 @@ function doPost(e){var lock=LockService.getScriptLock();lock.waitLock(15000);try
       }
       case 'record-voice': toggleVoiceRecord(b.dataset.key || ''); break;
       case 'play-recorded': playRecordedVoice(b.dataset.key || ''); break;
-      case 'new-speak-practice': ensureSpeakPractice(true); render(); window.scrollTo(0, 0); break;
+      case 'speak-filter':
+        if (['all','progress',...DATA.levels.map(l => l.code)].includes(b.dataset.value)) { stopPronunciationCheck(); ui.speakFilter = b.dataset.value; ui.speakPage = 0; render(); }
+        break;
+      case 'speak-page':
+        stopPronunciationCheck(); ui.speakPage += Number(b.dataset.dir) || 0; render(); window.scrollTo(0, 0); break;
       case 'set-media-filter': ui.mediaFilter = b.dataset.value || 'unlocked'; render({preserveScroll: true}); break;
       case 'menu': document.body.classList.toggle('menu-open'); b.setAttribute('aria-expanded', String(document.body.classList.contains('menu-open'))); break;
       case 'close-menu': closeMenu(); break;

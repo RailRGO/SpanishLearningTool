@@ -1,10 +1,10 @@
-const CACHE_NAME = 'ruta-pwa-v7';
+const CACHE_NAME = 'ruta-pwa-v12';
 const PRECACHE = [
   './',
   './index.html',
-  './styles.css',
-  './assets/course-data.js',
-  './app.js',
+  './styles.css?v=20261206v12',
+  './assets/course-data.js?v=20261206v12',
+  './app.js?v=20261206v12',
   './manifest.webmanifest',
   './assets/favicon.svg',
   './assets/hola-illustration.svg',
@@ -43,6 +43,6 @@ self.addEventListener('fetch', event => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then(hit => hit || caches.match('./index.html')))
+      .catch(() => caches.match(req, {ignoreSearch: true}).then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
   );
 });

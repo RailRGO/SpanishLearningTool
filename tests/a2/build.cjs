@@ -122,6 +122,12 @@ meta.syllabus = {
     'Праздники и поздравления: Nochebuena, Nochevieja и 12 виноградин, Reyes Magos, Día de Muertos'
   ]
 };
-fs.writeFileSync(FILE, 'window.RUTA_DATA = ' + JSON.stringify(D) + ';\n');
+// Only replace A2; preserve later work on B1 and all unrelated curriculum data.
+const current = {window:{}};
+vm.runInNewContext(fs.readFileSync(FILE, 'utf8'), current);
+const target = current.window.RUTA_DATA;
+target.curriculum[target.curriculum.findIndex(c => c.level === 'A2')] = a2;
+target.levels[target.levels.findIndex(l => l.code === 'A2')] = meta;
+fs.writeFileSync(FILE, 'window.RUTA_DATA = ' + JSON.stringify(target) + ';\n');
 const n = a2.units.reduce((s, u) => s + u.lessons.length, 0), ex = a2.units.reduce((s, u) => s + u.lessons.reduce((a, l) => a + l.exercises.length, 0), 0);
 console.log('A2 units', a2.units.length, 'lessons', n, 'exercises', ex);

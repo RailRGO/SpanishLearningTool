@@ -4,3 +4,6 @@ node_modules/
 .env
 .env.*
 *.log
+
+# Deploy output contains only public assets; regenerate with npm run build.
+public/

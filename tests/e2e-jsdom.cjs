@@ -44,7 +44,18 @@ const go = async hash => { w.location.hash = hash; await tick(5); };
   check(/120/.test(a2), 'A2 page mentions 120 hours');
   check(/sobremesa/i.test(a2), 'A2 syllabus lists sobremesa');
   check(!BAD.test(a2), 'A2 course page has no bad tokens');
-  for (const lvl of ['A1', 'B1', 'B2', 'C1', 'C2']) { await go('#/course/' + lvl); check(!BAD.test($('#page').textContent), `course ${lvl} clean`); }
+  await go('#/course/B1');
+  const b1 = $('#page').textContent;
+  check(/120/.test(b1) && /B1\.1/.test(b1) && /B1\.2/.test(b1), 'B1 programme and hours');
+  check(/Imperfecto de subjuntivo/i.test(b1) && /гастроном/i.test(b1), 'B1 grammar and culture render');
+  await go('#/course/B2');
+  const b2 = $('#page').textContent;
+  check(/180/.test(b2) && /B2\.1/.test(b2) && /B2\.3/.test(b2), 'B2 programme and hours');
+  check(/Pluscuamperfecto de subjuntivo/i.test(b2) && /música|музык/i.test(b2), 'B2 grammar and culture render');
+  await go('#/course/C1');
+  const c1 = $('#page').textContent;
+  check(/C1/.test(c1) && /Leísmo/i.test(c1) && /интонац/i.test(c1), 'C1 programme, grammar and culture render');
+  for (const lvl of ['A1', 'C2']) { await go('#/course/' + lvl); check(!BAD.test($('#page').textContent), `course ${lvl} clean`); }
 
   let morphKept = 0, morphTotal = 0, midScrollTop = 0, labelBars = 0, typeKept = 0, typeTotal = 0, illus = 0;
   for (let li = 0; li < lessons.length; li++) {
@@ -57,6 +68,7 @@ const go = async hash => { w.location.hash = hash; await tick(5); };
     for (const t of $$('[data-action="trap-pick"][data-pick="right"]')) { click(t); }
     for (const t of $$('[data-action="reveal-media"]')) { click(t); }
     if ($('.song-badge.is-illustrative')) illus++;
+    if (L.writing) check($('#page').textContent.includes(L.writing), `${L.id} writing prompt`);
     check(!BAD.test($('#page').textContent), `${L.id} theory has bad token`);
     check($$('.contrast-card, .formula-piece').length > 0, `${L.id} visual widget empty`);
     for (const stage of ['words', 'speak', 'practice']) {

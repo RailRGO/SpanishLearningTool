@@ -5831,3 +5831,27 @@ button.route-lock:hover {
   color: #0369a1;
   cursor: help;
 }
+
+/* Keep the whole course selector visible instead of hiding later levels off-screen. */
+@media (max-width: 560px) {
+  .level-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; padding: 5px; overflow: visible; }
+  .level-tab { min-width: 0; min-height: 44px; padding: 7px 2px; align-items: center; text-align: center; border-radius: 12px; }
+  .level-tab strong { font-size: 14px; }
+  .level-tab small { display: none; }
+}
+
+/* Speaking sets and the song-study collection. */
+.speak-filters { flex-wrap: wrap; }
+.speak-pagination { display:flex; align-items:center; justify-content:space-between; gap:8px; margin: 16px 0; }
+.speak-pagination span { text-align:center; color:var(--muted); font-size:13px; }
+.shakira-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.shakira-card { min-width:0; display:flex; flex-direction:column; gap:10px; }
+.shakira-card h2 { margin:0; font-size:20px; }
+.shakira-label { margin:6px 0 0; font-size:11px; font-weight:800; letter-spacing:.05em; color:#4338ca; }
+.shakira-phrase { margin:0; font-size:17px; font-weight:700; }
+.shakira-translation { margin:0; color:var(--muted); }
+.shakira-card .song-actions { margin-top:auto; }
+@media (max-width: 680px) {
+  .shakira-grid { grid-template-columns:1fr; }
+  .speak-pagination .btn { padding:9px 10px; white-space:nowrap; }
+}

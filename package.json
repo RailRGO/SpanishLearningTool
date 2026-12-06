@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "build": "node tests/build-legacy.cjs"
+    "build": "node tests/build-legacy.cjs && node tests/build-web.cjs",
+    "test": "node tests/audit-data.cjs && node tests/offline-sw.cjs && node tests/server.cjs && node tests/cloudflare-sync.cjs"
   }
 }
