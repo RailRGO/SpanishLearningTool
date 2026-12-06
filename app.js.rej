@@ -7,7 +7,7 @@ diff a/app.js b/app.js	(rejected hunks)
    const DAY = 86400000;
    const $ = (s, el = document) => el.querySelector(s);
    const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-@@ -27,24 +28,52 @@
+@@ -27,24 +28,53 @@
      award:'<circle cx="12" cy="8" r="5"/><path d="m8 12-2 9 6-3 6 3-2-9"/>',message:'<path d="M20 16a2 2 0 0 1-2 2H9l-6 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v11ZM7 8h9m-9 5h6"/>',
      flip:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 9h6m-2-2 2 2-2 2m2 4H9m2-2-2 2 2 2"/>',
      headphones:'<path d="M4 14v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="12" width="4" height="8" rx="2"/><rect x="17" y="12" width="4" height="8" rx="2"/>',
@@ -61,16 +61,18 @@ diff a/app.js b/app.js	(rejected hunks)
 +  };
    const exType = e => e.type || 'choice';
    const normText = v => String(v ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¿¡?!,.;:«»"']/g, ' ').replace(/\s+/g, ' ').trim();
++  const normExact = v => String(v ?? '').toLowerCase().normalize('NFC').replace(/[¿¡?!,.;:«»"']/g, ' ').replace(/\s+/g, ' ').trim();
    function isCorrect(e, ans) {
      if (ans === null || ans === undefined) return false;
      const t = exType(e);
-     if (t === 'type') { const acc = (e.accept || [e.answer]).map(normText); return acc.includes(normText(ans)); }
+-    if (t === 'type') { const acc = (e.accept || [e.answer]).map(normText); return acc.includes(normText(ans)); }
 -    if (t === 'order') return Array.isArray(ans) && ans.length === e.words.length && ans.every((v, i) => v === i);
++    if (t === 'type') { const normalizeAnswer = e.strictAccent ? normExact : normText; const acc = (e.accept || [e.answer]).map(normalizeAnswer); return acc.includes(normalizeAnswer(ans)); }
 +    if (t === 'order') return Array.isArray(ans) && ans.length === e.words.length && ans.map(i => e.words[i]).join(' ') === e.words.join(' ');
      if (t === 'match') return Array.isArray(ans) && ans.length === e.pairs.length && ans.every((v, i) => v === i);
      return ans === e.a;
    }
-@@ -55,6 +84,26 @@
+@@ -55,6 +85,26 @@
      if (t === 'match') return e.pairs.map(pr => `${pr.left} — ${pr.right}`).join('; ');
      return e.opts[e.a];
    }
@@ -97,7 +99,7 @@ diff a/app.js b/app.js	(rejected hunks)
    function answerText(e, ans) {
      if (ans === null || ans === undefined) return '—';
      const t = exType(e);
-@@ -63,478 +112,2134 @@
+@@ -63,478 +113,2241 @@
      if (t === 'match') return Array.isArray(ans) ? ans.map((ri, li) => `${e.pairs[li].left} → ${e.pairs[ri] ? e.pairs[ri].right : '?'}`).join('; ') : '—';
      return e.opts[ans] || '—';
    }
@@ -192,7 +194,7 @@ diff a/app.js b/app.js	(rejected hunks)
 +  let storageOK = true, initialMessage = '';
 +
 +  function defaultState() {
-+    return {version:3, completed:[], xp:0, known:[], streak:0, lastDate:null, quizBest:{}, progress:{}, answerRewards:[], wordRewards:[], review:{}, reviewSession:null, practiceSession:null, practiceAwards:{}, activity:{}, notes:{}, completedAt:{}, settings:{goal:20, audio:true, voice:'es-ES', rate:.9, lang:'ru', freeNav:false}, startIndex:0, activeLesson:null, updatedAt:0};
++    return {version:3, curriculumRevision:4, completed:[], xp:0, known:[], streak:0, lastDate:null, quizBest:{}, progress:{}, answerRewards:[], wordRewards:[], review:{}, reviewSession:null, practiceSession:null, practiceAwards:{}, activity:{}, notes:{}, completedAt:{}, settings:{goal:20, audio:true, voice:'es-ES', rate:.9, lang:'ru', freeNav:false}, startIndex:0, activeLesson:null, updatedAt:0};
 +  }
 +  const validOrder = (order, length) => Array.isArray(order) && order.length === length && new Set(order).size === length && order.every(x => Number.isInteger(x) && x >= 0 && x < length);
 +
@@ -204,7 +206,16 @@ diff a/app.js b/app.js	(rejected hunks)
 +    s.xp = Math.floor(num(raw.xp));
 +    s.streak = Math.floor(num(raw.streak, 0, 36500));
 +    s.lastDate = typeof raw.lastDate === 'string' && /^\d{4}-\d\d-\d\d$/.test(raw.lastDate) ? raw.lastDate : null;
-+    s.startIndex = Math.floor(num(raw.startIndex, 0, flat.length - 1));
++    // Before B1 expansion, a placement index referred to this fixed v7 sequence.
++    // Preserve the chosen lesson (including B2–C2) rather than its old numeric offset.
++    const oldTail = ['b1u1l1','b1u1l2','b1u2l1','b1u2l2','b1u3l1','b1u3l2','b1u4l1','b2u1l1','b2u1l2','b2u2l1','b2u2l2','b2u3l1','c1u1l1','c1u1l2','c1u2l1','c2u1l1','c2u2l1'];
++    const savedIndex = Math.floor(num(raw.startIndex, 0, flat.length - 1));
++    const v2Tail = ['b2u1l1','b2u1l2','b2u2l1','b2u2l2','b2u3l1','c1u1l1','c1u1l2','c1u2l1','c2u1l1','c2u2l1'];
++    const v3Tail = ['c1u1l1','c1u1l2','c1u2l1','c2u1l1','c2u2l1'];
++    const previousLessonId = raw.curriculumRevision === 3 && savedIndex >= 122 ? v3Tail[savedIndex - 122]
++      : raw.curriculumRevision === 2 && savedIndex >= 90 ? v2Tail[savedIndex - 90]
++      : ![2, 3, 4].includes(raw.curriculumRevision) && savedIndex >= 59 ? oldTail[savedIndex - 59] : null;
++    s.startIndex = previousLessonId && byId[previousLessonId] ? byId[previousLessonId].index : savedIndex;
 +    s.activeLesson = byId[raw.activeLesson] ? raw.activeLesson : null;
 +    s.wordRewards = [...new Set([...(Array.isArray(raw.wordRewards) ? raw.wordRewards.filter(w => typeof w === 'string') : []), ...s.known])];
 +    s.answerRewards = [...new Set((Array.isArray(raw.answerRewards) ? raw.answerRewards : []).filter(k => typeof k === 'string' && k.length < 100))];
@@ -512,6 +523,100 @@ diff a/app.js b/app.js	(rejected hunks)
 +    syncTimer = setTimeout(() => { if (navigator.onLine !== false) syncNow({silent: true}); }, 1600);
 +  }
 +
++  /* ---------- Flicker-free DOM patching ---------- */
++  const lastHTML = new WeakMap();
++  function setHTML(el, html) {
++    if (!el) return;
++    if (lastHTML.get(el) === html) return;
++    lastHTML.set(el, html);
++    el.innerHTML = html;
++  }
++  function syncAttrs(from, to) {
++    for (const a of [...to.attributes]) if (!from.hasAttribute(a.name)) to.removeAttribute(a.name);
++    for (const a of from.attributes) if (to.getAttribute(a.name) !== a.value) to.setAttribute(a.name, a.value);
++  }
++  function sameNode(a, b) {
++    if (a.nodeType !== b.nodeType) return false;
++    if (a.nodeType !== 1) return true;
++    if (a.nodeName !== b.nodeName) return false;
++    if ((a.id || '') !== (b.id || '')) return false;
++    const ka = a.getAttribute('data-key'), kb = b.getAttribute('data-key');
++    return ka === kb;
++  }
++  function morphChildren(target, source) {
++    const src = [...source.childNodes];
++    let cur = target.firstChild;
++    for (const n of src) {
++      if (cur && sameNode(cur, n)) {
++        morphNode(cur, n);
++        cur = cur.nextSibling;
++      } else {
++        const fresh = document.importNode(n, true);
++        target.insertBefore(fresh, cur);
++      }
++    }
++    while (cur) { const nx = cur.nextSibling; target.removeChild(cur); cur = nx; }
++  }
++  function morphNode(target, source) {
++    if (target.nodeType === 3 || target.nodeType === 8) {
++      if (target.nodeValue !== source.nodeValue) target.nodeValue = source.nodeValue;
++      return;
++    }
++    syncAttrs(source, target);
++    const tag = target.nodeName;
++    if (tag === 'TEXTAREA') {
++      if (document.activeElement !== target && target.value !== source.value) target.value = source.value;
++      return;
++    }
++    morphChildren(target, source);
++    if (tag === 'INPUT') {
++      if (document.activeElement !== target && target.type !== 'file' && target.value !== (source.getAttribute('value') ?? '')) target.value = source.getAttribute('value') ?? '';
++      if ('checked' in target) target.checked = source.hasAttribute('checked');
++      target.disabled = source.hasAttribute('disabled');
++    } else if (tag === 'SELECT') {
++      const opt = source.querySelector('option[selected]');
++      if (opt && target.value !== opt.value) target.value = opt.value;
++    } else if (tag === 'BUTTON') {
++      target.disabled = source.hasAttribute('disabled');
++    } else if (tag === 'DETAILS') {
++      target.open = source.hasAttribute('open');
++    }
++  }
++  function morphHTML(el, html) {
++    const tpl = document.createElement('template');
++    tpl.innerHTML = html;
++    morphChildren(el, tpl.content);
++  }
++  let pageRouteKey = '';
++  const routeKey = () => JSON.stringify([ui.route.name, ui.route.id || '', ui.route.mode || '', ui.route.level || '']);
++  function installPagePatcher() {
++    const page = document.getElementById('page');
++    if (!page || page.__patched) return;
++    const desc = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
++    Object.defineProperty(page, 'innerHTML', {
++      configurable: true,
++      get() { return desc.get.call(this); },
++      set(html) {
++        const key = routeKey();
++        if (key === pageRouteKey && this.firstChild) {
++          try { morphHTML(this, String(html)); return; } catch (err) { console.warn('Ruta morph fallback', err); }
++        }
++        pageRouteKey = key;
++        desc.set.call(this, html);
++      }
++    });
++    page.__patched = true;
++  }
++  function revealQuestion() {
++    const target = document.querySelector('#lesson-content .practice-question, .practice-player .practice-question, #lesson-content');
++    if (!target) return;
++    const top = target.getBoundingClientRect().top;
++    const header = window.innerWidth <= 1060 ? 72 : 20;
++    if (top < header || top > window.innerHeight * .6) {
++      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
++      try { window.scrollTo({top: Math.max(0, window.scrollY + top - header - 12), behavior: reduce ? 'auto' : 'smooth'}); } catch { window.scrollTo(0, Math.max(0, window.scrollY + top - header - 12)); }
++    }
++  }
 +  function resetDrafts() { ui._qKey = null; ui.orderDraft = []; ui.matchDraft = []; ui.matchSel = null; ui.matchSelRight = null; ui.typeDraft = ''; }
 +  function isDone(id) { return state.completed.includes(id); }
 +  function nextIndex() { for (let i = state.startIndex; i < flat.length; i++) if (!isDone(flat[i].lesson.id)) return i; return flat.length; }
@@ -544,20 +649,20 @@ diff a/app.js b/app.js	(rejected hunks)
 +  function renderChrome() {
 +    const route = ui.route.name, level = currentLevel(), lvlCount = flat.filter(x => x.level === level).length;
 +    const links = [['home','grid','Обзор'], ['course','book','Мой курс'], ['vocab','cards','Словарь'], ['practice','target','Практика'], ['progress','chart','Мой прогресс']];
-+    $('#main-nav').innerHTML = links.map(([name, ic, label]) => {
++    setHTML($('#main-nav'), links.map(([name, ic, label]) => {
 +      const active = route === name || (route === 'lesson' && name === 'course') || (route === 'review' && name === 'vocab');
 +      return `<a class="nav-link ${active ? 'active' : ''}" href="#/${name}${name === 'course' ? '/' + level : ''}" ${active ? 'aria-current="page"' : ''}>${icon(ic, 20)}<span>${label}</span>${name === 'course' ? `<span class="nav-badge">${level} · ${lvlCount}</span>` : name === 'vocab' && state.known.length ? `<span class="nav-count">${state.known.length}</span>` : ''}</a>`;
-+    }).join('');
++    }).join(''));
 +    const mobileNav = $('#mobile-bottom-nav');
 +    if (mobileNav) {
 +      const mLinks = [['home','grid','Обзор'], ['course','book','Курс'], ['vocab','cards','Словарь'], ['practice','target','Практика'], ['progress','chart','Прогресс']];
-+      mobileNav.innerHTML = mLinks.map(([name, ic, label]) => {
++      setHTML(mobileNav, mLinks.map(([name, ic, label]) => {
 +        const active = route === name || (route === 'lesson' && name === 'course') || (route === 'review' && name === 'vocab');
 +        return `<a class="mobile-tab ${active ? 'active' : ''}" href="#/${name}${name === 'course' ? '/' + level : ''}" ${active ? 'aria-current="page"' : ''}>${icon(ic, 20)}<span>${label}</span></a>`;
-+      }).join('');
++      }).join(''));
 +    }
 +    const names = {home:'Обзор', course:'Мой курс', lesson:'Мой курс', vocab:'Словарь', review:'Повторение', practice:'Практика', progress:'Мой прогресс', notfound:'Страница не найдена'};
-+    $('#breadcrumbs').innerHTML = `<span class="crumb-parent">Моё обучение</span>${icon('chevron', 13, 'crumb-separator')}<span class="crumb-current">${names[route] || 'Обзор'}</span>${route === 'lesson' ? `${icon('chevron', 13)}<span class="crumb-level">${byId[ui.route.id]?.level || 'A1'}</span>` : ''}`;
++    setHTML($('#breadcrumbs'), `<span class="crumb-parent">Моё обучение</span>${icon('chevron', 13, 'crumb-separator')}<span class="crumb-current">${names[route] || 'Обзор'}</span>${route === 'lesson' ? `${icon('chevron', 13)}<span class="crumb-level">${byId[ui.route.id]?.level || 'A1'}</span>` : ''}`);
 +    const status = $('#save-status');
 +    let text;
 +    if (!storageOK) text = `${icon('info', 14)}<span>Нет сохранения</span>`;
@@ -565,21 +670,21 @@ diff a/app.js b/app.js	(rejected hunks)
 +    else if (cloud.enabled && syncError) text = `${icon('cloud', 14)}<span>Офлайн · ${esc(cloud.user)}</span>`;
 +    else if (cloud.enabled) text = `${icon('cloud', 14)}<span>Облако · ${esc(cloud.user)}</span>`;
 +    else text = `${icon('cloud', 14)}<span>Синхронизация</span>`;
-+    if (status.innerHTML !== text) status.innerHTML = text;
++    setHTML(status, text);
 +    status.classList.toggle('warning', !storageOK);
 +    status.classList.toggle('synced', storageOK && cloud.enabled && !syncError);
 +    const syncBtn = $('#sync-btn');
-+    if (syncBtn) syncBtn.innerHTML = icon('cloud', 19) + `<span>${cloud.enabled ? `Облако (${esc(cloud.user)})` : 'Синхронизация'}</span>`;
++    if (syncBtn) setHTML(syncBtn, icon('cloud', 19) + `<span>${cloud.enabled ? `Облако (${esc(cloud.user)})` : 'Синхронизация'}</span>`);
 +    const avatar = $('.avatar');
-+    if (avatar) avatar.innerHTML = `${esc((cloud.user ? cloud.user[0] : 'Я').toUpperCase())}<span></span>`;
++    if (avatar) setHTML(avatar, `${esc((cloud.user ? cloud.user[0] : 'Я').toUpperCase())}<span></span>`);
 +    const xpEl = $('#xp-badge');
-+    if (xpEl) xpEl.innerHTML = `${icon('star', 15)}<span>${state.xp} XP</span>`;
++    if (xpEl) setHTML(xpEl, `${icon('star', 15)}<span>${state.xp} XP</span>`);
 +    const n = streak();
-+    $('#streak-badge').innerHTML = `${icon('flame', 16)}<span>${n} ${plural(n, 'день', 'дня', 'дней')}</span>`;
-+    $('#settings-btn').innerHTML = icon('settings', 19) + '<span>Настройки</span>';
-+    $('.mobile-menu').innerHTML = icon('menu', 21);
++    setHTML($('#streak-badge'), `${icon('flame', 16)}<span>${n} ${plural(n, 'день', 'дня', 'дней')}</span>`);
++    setHTML($('#settings-btn'), icon('settings', 19) + '<span>Настройки</span>');
++    setHTML($('.mobile-menu'), icon('menu', 21));
 +    $('.mobile-menu').setAttribute('aria-expanded', String(document.body.classList.contains('menu-open')));
-+    document.title = `${names[route] || 'Ruta'} — Ruta · Испанский шаг за шагом`;
++    const ttl = `${names[route] || 'Ruta'} — Ruta · Испанский шаг за шагом`; if (document.title !== ttl) document.title = ttl;
 +    $('.course-switch').href = `#/course/${level}`;
 +  }
 +  function routeFromHash() {
@@ -900,10 +1005,11 @@ diff a/app.js b/app.js	(rejected hunks)
 +    if (!f || !s || s.question !== qi || s.answers[qi] === null) return;
 +    resetDrafts();
 +    const next = s.answers.findIndex((a, i) => i > qi && a === null);
-+    if (next === -1) finalizeLesson(f);
-+    else { s.question = next; save(); }
++    if (next === -1) { finalizeLesson(f); render(); window.scrollTo(0, 0); return; }
++    s.question = next;
++    save();
 +    render();
-+    window.scrollTo(0, 0);
++    revealQuestion();
 +  }
 +  function retryLesson(id) {
 +    const f = byId[id];
@@ -1117,29 +1223,29 @@ diff a/app.js b/app.js	(rejected hunks)
 +    const songOpen = ui.mediaReveal.has(songKey), memeOpen = ui.mediaReveal.has(memeKey);
 +    const ytUrl = m.song?.yt ? `https://www.youtube.com/results?search_query=${encodeURIComponent(m.song.yt)}` : '';
 +    return `<section class="media-unlock-section" aria-label="Живой испанский: песни и мемы">
-+      ${compact ? '' : `<div class="media-unlock-head"><div><span class="schema-kicker">${icon('music', 14)} ЖИВОЙ ИСПАНСКИЙ · ТЫ УЖЕ ЭТО ПОНИМАЕШЬ!</span><h3>Посмотри, как твои новые знания работают в реальных песнях и мемах</h3></div><a class="text-link" href="#/practice/media">Вся медиатека ${icon('right', 13)}</a></div>`}
++      ${compact ? '' : `<div class="media-unlock-head"><div><span class="schema-kicker">${icon('music', 14)} ЖИВОЙ ИСПАНСКИЙ · ТЫ УЖЕ ЭТО ПОНИМАЕШЬ!</span><h3>Открой музыку и фразы для живой практики</h3></div><a class="text-link" href="#/practice/media">Вся медиатека ${icon('right', 13)}</a></div>`}
 +      <div class="media-cards-grid">
 +        ${m.song ? `<article class="media-card song-card">
-+          <div class="media-card-top"><span class="media-badge song-badge">${icon('music', 13)} Строчка из хита</span><span class="media-artist">${esc(m.song.artist)} — «${esc(m.song.title)}»</span></div>
++          <div class="media-card-top"><span class="media-badge song-badge${m.song.illustrative ? ' is-illustrative' : ''}" ${m.song.educational ? 'title="Учебная фраза, не цитата из указанной песни"' : m.song.illustrative ? 'title="Учебная фраза в стиле песни, не дословная цитата — оригинал можно послушать по ссылке"' : ''}>${icon('music', 13)} ${m.song.educational ? 'Учебная фраза · не цитата' : m.song.illustrative ? 'Фраза в духе песни' : 'Строчка из хита'}</span><span class="media-artist">${m.song.educational ? 'Для прослушивания: ' : ''}${esc(m.song.artist)} — «${esc(m.song.title)}»</span></div>
 +          <blockquote class="song-lyric" lang="es">«${esc(m.song.lyric)}»</blockquote>
 +          <div class="song-phonetic">${esc(spanishToRuPhonetics(m.song.lyric))}</div>
 +          <div class="song-actions">
 +            ${speakBtn(m.song.lyric, 'Послушать строчку')}
 +            <button type="button" class="speak-btn slow-btn" data-action="speak-slow" data-text="${esc(m.song.lyric)}">0.7×</button>
 +            <button type="button" class="speak-btn mic-mini-btn" data-action="pronounce-modal" data-text="${esc(m.song.lyric)}" data-ru="${esc(m.song.ru)}">${icon('mic', 13)}<span>Произнести</span></button>
-+            ${ytUrl ? `<a class="yt-link" href="${esc(ytUrl)}" target="_blank" rel="noopener noreferrer">Клип на YouTube ↗</a>` : ''}
++            ${ytUrl ? `<a class="yt-link" href="${esc(ytUrl)}" target="_blank" rel="noopener noreferrer">${m.song.illustrative ? 'Найти на YouTube ↗' : 'Клип на YouTube ↗'}</a>` : ''}
 +          </div>
 +          <div class="media-spotlight">${icon('sparkles', 14)}<span>${esc(m.song.spotlight)}</span></div>
 +          ${songOpen ? `<div class="media-revealed"><strong>Перевод:</strong> ${esc(m.song.ru)}</div>` : `<button type="button" class="reveal-pill" data-action="reveal-media" data-key="${songKey}">${icon('eye', 14)}Сначала пойми сам — нажми, чтобы сверить перевод</button>`}
 +        </article>` : ''}
 +        ${m.meme ? `<article class="media-card meme-card">
-+          <div class="media-card-top"><span class="media-badge meme-badge">${icon('smile', 13)} Испанский мем</span><button type="button" class="icon-button" data-action="speak" data-text="${esc(m.meme.top + '. ' + m.meme.bottom)}" aria-label="Озвучить мем">${icon('volume', 14)}</button></div>
++          <div class="media-card-top"><span class="media-badge meme-badge">${icon('smile', 13)} ${m.meme.dialogue ? 'Мини-диалог' : 'Испанский мем'}</span><button type="button" class="icon-button" data-action="speak" data-text="${esc(m.meme.top + '. ' + m.meme.bottom)}" aria-label="${m.meme.dialogue ? 'Озвучить диалог' : 'Озвучить мем'}">${icon('volume', 14)}</button></div>
 +          <div class="meme-canvas">
 +            <div class="meme-emoji" aria-hidden="true">${esc(m.meme.emoji || '😄')}</div>
 +            <p class="meme-top" lang="es">${esc(m.meme.top)}</p>
 +            <p class="meme-bottom" lang="es">${esc(m.meme.bottom)}</p>
 +          </div>
-+          ${memeOpen ? `<div class="media-revealed">${esc(m.meme.ru)}</div>` : `<button type="button" class="reveal-pill" data-action="reveal-media" data-key="${memeKey}">${icon('smile', 14)}Понял шутку? Нажми для перевода и разбора</button>`}
++          ${memeOpen ? `<div class="media-revealed">${esc(m.meme.ru)}</div>` : `<button type="button" class="reveal-pill" data-action="reveal-media" data-key="${memeKey}">${icon('smile', 14)}${m.meme.dialogue ? 'Понял диалог? Нажми для перевода' : 'Понял шутку? Нажми для перевода и разбора'}</button>`}
 +        </article>` : ''}
 +      </div>
 +    </section>`;
@@ -1250,8 +1356,8 @@ diff a/app.js b/app.js	(rejected hunks)
 +    const known = state.known.includes(w.es);
 +    return `<article class="word-card" data-word-card="${w.index}"><div class="word-card-top"><span class="neutral-badge">${w.level}</span><div class="word-card-icons"><button class="icon-button" data-action="pronounce-modal" data-text="${esc(w.es.split('/')[0].replace(/\([^)]*\)/g, '').trim())}" data-ru="${esc(w.ru || w.en)}" title="Проверить произношение" aria-label="Произнести: ${esc(w.es)}">${icon('mic', 14)}</button><button class="icon-button" data-action="speak" data-text="${esc(w.es)}" aria-label="Послушать: ${esc(w.es)}">${icon('volume', 15)}</button></div></div><h3 lang="es">${esc(w.es)}</h3><p class="word-en">${tr(w.ru || w.en, w.en)}</p><p class="word-ex" lang="es">${esc(w.ex || '')}</p>${w.ex ? `<div class="word-ex-row">${speakBtn(w.ex, 'Послушать пример')}</div>` : ''}<button class="known-btn ${known ? 'is-known' : ''}" data-action="toggle-known" data-word="${w.index}" aria-pressed="${known}">${icon(known ? 'checkCircle' : 'check', 14)}${known ? 'Уже знаю' : 'Отметить как знакомое'}</button></article>`;
 +  }
-+  function lessonWordsHTML(f) { return `<div class="lesson-objective">${icon('headphones', 22)}<div><strong>СЛУШАЙ, ПОВТОРЯЙ, ЗАПОМИНАЙ</strong><p>Отметь знакомые слова, а новые произнеси вслух (иконка микрофона проверит произношение). Отметки не сбрасывают упражнения.</p></div></div><div class="vocab-grid lesson-vocab-grid">${f.lesson.vocab.map(v => wordCard(wordMap.get(v.es))).join('')}</div>`; }
-+  function lessonNoteHTML(f) { return `<details class="note-details" ${state.notes[f.lesson.id] ? 'open' : ''}><summary>${icon('pen', 14)}Моя заметка к уроку</summary><textarea data-note="${f.lesson.id}" aria-label="Заметка к уроку" maxlength="10000" placeholder="Запиши пример или правило своими словами…">${esc(state.notes[f.lesson.id] || '')}</textarea><p class="note-hint">Сохраняется автоматически на этом устройстве.</p></details>`; }
++  function lessonWordsHTML(f) { return `<div class="lesson-objective">${icon('headphones', 22)}<div><strong>СЛУШАЙ, ПОВТОРЯЙ, ЗАПОМИНАЙ</strong><p>Отметь знакомые слова, а новые произнеси вслух (иконка микрофона проверит произношение). Отметки не сбрасывают упражнения.</p></div></div><div class="vocab-grid lesson-vocab-grid">${f.lesson.vocab.map(v => wordCard({...wordMap.get(v.es), ...v, level:f.level})).join('')}</div>`; }
++  function lessonNoteHTML(f) { return `${f.lesson.writing ? `<div class="info-note mt-20"><p><strong>Письменная практика · самостоятельно:</strong> ${esc(f.lesson.writing)} Ответ можно записать в заметке ниже. Автоматической проверки свободного текста нет.</p></div>` : ''}<details class="note-details" ${state.notes[f.lesson.id] ? 'open' : ''}><summary>${icon('pen', 14)}Моя заметка к уроку</summary><textarea data-note="${f.lesson.id}" aria-label="Заметка к уроку" maxlength="10000" placeholder="Запиши пример или правило своими словами…">${esc(state.notes[f.lesson.id] || '')}</textarea><p class="note-hint">Сохраняется автоматически на этом устройстве.</p></details>`; }
 +
 +  function questionHTML(ex, order, answer, actionAttrs, number, total, score, source = '', attemptKey = 0) {
 +    const t = exType(ex), answered = answer !== null && answer !== undefined, correct = answered && isCorrect(ex, answer);
@@ -1270,7 +1376,7 @@ diff a/app.js b/app.js	(rejected hunks)
 +    let body = '';
 +    if (t === 'type') {
 +      const val = answered ? String(answer) : (ui.typeDraft || '');
-+      body = `<div class="type-task"><label class="type-label" for="type-input"><span>Напиши по-испански</span>${ex.hint ? `<span class="type-hint">${esc(ex.hint)}</span>` : ''}</label><div class="type-row"><input id="type-input" class="type-input ${answered ? (correct ? 'correct' : 'wrong') : ''}" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Например: buenos días" value="${esc(val)}" ${answered ? 'disabled' : ''} data-type-input><button class="btn btn-primary" data-action="type-submit" ${actionAttrs} ${answered ? 'disabled' : ''}>Проверить ${icon('check', 15)}</button></div>${answered ? '' : `<div class="accent-bar" role="group" aria-label="Испанские символы">${ACCENT_CHARS.map(ch => `<button type="button" class="accent-key" data-action="type-char" data-char="${ch}" aria-label="Вставить ${ch}">${ch}</button>`).join('')}</div><p class="question-note">${icon('info', 14)}Регистр и знаки препинания не влияют на проверку. Нажми Enter или «Проверить».</p>`}</div>`;
++      body = `<div class="type-task"><label class="type-label" for="type-input"><span>Напиши по-испански</span>${ex.hint ? `<span class="type-hint">${esc(ex.hint)}</span>` : ''}</label><div class="type-row"><input id="type-input" class="type-input ${answered ? (correct ? 'correct' : 'wrong') : ''}" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Например: buenos días" value="${esc(val)}" ${answered ? 'disabled' : ''} data-type-input><button class="btn btn-primary" data-action="type-submit" ${actionAttrs} ${answered ? 'disabled' : ''}>Проверить ${icon('check', 15)}</button></div>${answered ? '' : `<div class="accent-bar" role="group" aria-label="Испанские символы">${ACCENT_CHARS.map(ch => `<button type="button" class="accent-key" data-action="type-char" data-char="${ch}" aria-label="Вставить ${ch}">${ch}</button>`).join('')}</div><p class="question-note">${icon('info', 14)}${ex.strictAccent ? 'Ударения и ñ учитываются; регистр и знаки препинания — нет.' : 'Регистр и знаки препинания не влияют на проверку.'} Нажми Enter или «Проверить».</p>`}</div>`;
 +    } else if (t === 'order') {
 +      const draft = answered ? answer : (ui.orderDraft || []);
 +      const used = new Set(draft);
@@ -1288,119 +1394,6 @@ diff a/app.js b/app.js	(rejected hunks)
 +        const isSel = selRight === ri || (sel !== null && sel !== undefined && draft[sel] === ri);
 +        return `<div class="match-right ${matchedBy >= 0 ? 'matched pair-tone-' + matchedBy + (answered ? (matchedBy === ri ? ' pair-correct' : ' pair-wrong') : '') : ''} ${isSel ? 'selected' : ''}" data-action="match-right" data-right="${ri}" role="button" tabindex="${answered ? '-1' : '0'}" aria-disabled="${answered}" aria-label="${matchedBy >= 0 ? `Перевод ${ex.pairs[ri].right}, пара ${matchedBy + 1}` : `Выбрать перевод ${ex.pairs[ri].right}`}"><span class="pair-marker ${matchedBy >= 0 ? 'visible' : ''}">${matchedBy >= 0 ? matchedBy + 1 : '·'}</span><span>${esc(ex.pairs[ri].right)}</span></div>`;
 +      }).join('')}</div></div><div class="match-status"><span class="match-status-dot"></span><span>${draft.filter(x => x !== null && x !== undefined).length} из ${ex.pairs.length} пар собрано</span><span class="match-status-note">Одинаковый номер и цвет показывают связанную пару</span></div>${answered ? '' : `<div class="order-actions"><button type="button" class="btn btn-secondary" data-action="match-clear" ${draft.some(x => x !== null && x !== undefined) ? '' : 'disabled'}>Сбросить всё</button><button type="button" class="btn btn-primary" data-action="match-check" ${actionAttrs} ${draft.some(x => x === null || x === undefined) ? 'disabled' : ''}>Проверить пары ${icon('check', 15)}</button></div>`}<p class="question-note">${icon('info', 14)}${answered ? 'Зелёные пары отмечены верно, красные стоит повторить.' : 'Нажми на уже соединённую карточку, если хочешь изменить пару.'}</p></div>`;
-+    } else {
-+      const isListen = t === 'listen';
-+      const listenBlock = isListen ? `<div class="listen-block"><button type="button" class="listen-btn" data-action="speak" data-text="${esc(ex.audio || ex.q)}">${icon('headphones', 22)}<span>Послушать фразу</span></button><p class="listen-hint">Внимательно прослушай испанскую фразу и выбери верный перевод. Слушать можно сколько угодно раз.</p></div>` : '';
-+      body = `${listenBlock}<div class="answer-options">${order.map((original, i) => {
-+        const optText = ex.opts[original];
-+        const canSpeak = isSpanishOption(optText, ex);
-+        return `<div class="answer-option-row"><button class="answer-option ${answered ? (original === ex.a ? 'correct' : original === answer ? 'wrong' : '') : ''}" ${actionAttrs} data-answer="${original}" ${answered ? 'disabled' : ''}><span class="answer-letter">${String.fromCharCode(65 + i)}</span><span>${esc(optText)}</span>${answered && original === ex.a ? icon('check', 18) : answered && original === answer ? icon('x', 18) : ''}</button>${canSpeak ? `<button type="button" class="opt-speak" data-action="speak" data-text="${esc(optText)}" aria-label="Послушать вариант: ${esc(optText)}">${icon('volume', 15)}</button>` : ''}</div>`;
-+      }).join('')}</div>${answered ? '' : `<p class="question-note">${icon('info', 14)}Выбери один вариант ответа — сразу появится подробный разбор.</p>`}`;
-+    }
-+    return `<div class="practice-question">${head}${body}${feedback}</div>`;
-+  }
-+
-+  function lessonQuestionHTML(f) {
-+    const s = state.progress[f.lesson.id], i = s.question, es = f.lesson.exercises, score = s.answers.reduce((n, a, j) => n + (isCorrect(es[j], a) ? 1 : 0), 0);
-+    return questionHTML(es[i], s.orders[i], s.answers[i], `data-action="lesson-answer" data-id="${f.lesson.id}" data-q="${i}"`, i + 1, es.length, score, '', s.attempt);
-+  }
-+  function lessonActionsHTML(f) {
-+    const s = state.progress[f.lesson.id], id = f.lesson.id, stage = s.stage;
-+    if (stage === 'theory') return `<div class="lesson-action-bar"><span class="step-helper">Интерактивная теория + медиа</span><div class="lesson-action-right"><button class="text-link" data-action="lesson-stage" data-id="${id}" data-stage="speak">${icon('mic', 14)}Говорение</button><button class="text-link" data-action="lesson-stage" data-id="${id}" data-stage="practice">К практике</button><button class="btn btn-primary" data-action="lesson-stage" data-id="${id}" data-stage="words">К новым словам ${icon('right', 15)}</button></div></div>`;
-+    if (stage === 'words') return `<div class="lesson-action-bar"><button class="btn btn-secondary" data-action="lesson-stage" data-id="${id}" data-stage="theory">${icon('left', 14)}Теория</button><div class="lesson-action-right"><button class="btn btn-secondary" data-action="lesson-stage" data-id="${id}" data-stage="speak">${icon('mic', 15)}Говорение</button><button class="btn btn-primary" data-action="lesson-stage" data-id="${id}" data-stage="practice">Потренироваться ${icon('right', 15)}</button></div></div>`;
-+    if (stage === 'speak') return `<div class="lesson-action-bar"><button class="btn btn-secondary" data-action="lesson-stage" data-id="${id}" data-stage="words">${icon('left', 14)}К словам</button><button class="btn btn-primary" data-action="lesson-stage" data-id="${id}" data-stage="practice">Перейти к заданиям ${icon('right', 15)}</button></div>`;
-+    const answered = s.answers[s.question] !== null;
-+    return `<div class="lesson-action-bar"><button class="btn btn-secondary" data-action="lesson-stage" data-id="${id}" data-stage="words">${icon('left', 14)}К словам</button><button class="btn btn-primary" data-action="lesson-next-question" data-id="${id}" data-q="${s.question}" ${answered ? '' : 'disabled'}>Следующее задание ${icon('right', 15)}</button></div>`;
-+  }
-+  function lessonResultHTML(f) {
-+    const s = state.progress[f.lesson.id], es = f.lesson.exercises, score = s.answers.reduce((n, a, i) => n + (isCorrect(es[i], a) ? 1 : 0), 0), passed = score >= Math.ceil(es.length * .6), next = flat[nextIndex()], canNext = next && next.lesson.id !== f.lesson.id && isUnlocked(next.index), already = s.wasCompleted, moduleDone = flat.filter(x => x.unit.id === f.unit.id).every(x => isDone(x.lesson.id));
-+    const title = passed ? 'Урок пройден. ¡Muy bien!' : already ? 'Повторение завершено' : 'Давай закрепим ещё раз.';
-+    return `<section class="result-card" data-result="${passed ? 'passed' : 'retry'}"><div class="result-icon">${icon(passed ? 'check' : 'refresh', 34)}</div><h2>${title}</h2><p class="result-sub">${passed ? 'Ещё один понятный шаг в твоём испанском.' : `Для завершения нужно минимум ${Math.ceil(es.length * .6)} верных из ${es.length}. Разбор ниже поможет спокойно разобраться.`}</p><div class="result-stats"><div class="result-stat"><strong>${score} / ${es.length}</strong><span>верных ответов</span></div><div class="result-stat"><strong>+${s.xpEarned}</strong><span>XP за эту попытку</span></div><div class="result-stat"><strong>${Math.round(score / es.length * 100)}%</strong><span>результат</span></div></div>
-+      ${passed || already ? (canNext ? `<button class="btn btn-primary" data-action="open-lesson" data-id="${next.lesson.id}">${already ? 'Продолжить курс' : 'К следующему уроку'} ${icon('right', 17)}</button><p class="next-lesson-preview">Дальше: ${esc(next.lesson.title)}</p>` : `<button class="btn btn-primary" data-action="practice">К закреплению знаний ${icon('right', 17)}</button><p class="next-lesson-preview">Отличный момент, чтобы закрепить материал в практике.</p>`) : `<button class="btn btn-primary" data-action="retry-lesson" data-id="${f.lesson.id}">Попробовать ещё раз ${icon('refresh', 16)}</button>`}
-+      <div class="result-save">${icon('shield', 14)}${storageOK ? (passed ? 'Результат сохранён' + (canNext ? ' · следующий урок открыт' : '') : already ? 'Урок остаётся пройденным · результат повторения сохранён' : 'Ответы сохранены · можно вернуться к объяснению') : 'Результат в памяти · скачай копию в настройках'}</div>
-+      ${moduleDone && passed ? `<div class="module-finished">${icon('award', 18)}Модуль «${esc(f.unit.title)}» завершён!</div>` : ''}
-+      <div class="result-secondary"><button class="text-link" data-action="lesson-stage" data-id="${f.lesson.id}" data-stage="theory">${icon('book', 14)}Вернуться к теории</button><a class="text-link" href="#/course/${f.level}">${icon('route', 14)}К маршруту</a>${passed || already ? `<button class="text-link" data-action="retry-lesson" data-id="${f.lesson.id}">${icon('refresh', 14)}Повторить практику</button>` : ''}</div></section>
-+      <details class="answer-review" ${passed ? '' : 'open'}><summary>Разобрать ответы · ${score} из ${es.length} верно</summary>${es.map((e, i) => {
-+        const spk = speakableCorrect(e);
-+        return `<div class="answer-review-item"><h4>${icon(isCorrect(e, s.answers[i]) ? 'checkCircle' : 'info', 15)} <span>${i + 1}. ${esc(e.q)}</span> <span class="ex-type-tag">${TYPE_LABEL[exType(e)] || ''}</span></h4><p>Твой ответ: <strong>${esc(answerText(e, s.answers[i]))}</strong></p>${!isCorrect(e, s.answers[i]) ? `<p class="review-answer">Правильно: ${esc(correctText(e))}</p>` : ''}<p>${tr(e.why_ru || e.why, e.why)}</p>${spk ? `<div class="review-speak">${speakBtn(spk, 'Послушать правильный ответ')}</div>` : ''}</div>`;
-+      }).join('')}</details>`;
-+  }
-+
-+  function toggleKnown(index) {
-+    const w = words[index];
-+    if (!w) return;
-+    const known = state.known.includes(w.es);
-+    if (known) {
-+      state.known = state.known.filter(v => v !== w.es);
-+      state.review[w.es] = {due: Date.now(), interval: 0, times: state.review[w.es]?.times || 0};
-+    } else {
-+      state.known.push(w.es);
-+      if (!state.wordRewards.includes(w.es)) { state.wordRewards.push(w.es); state.xp += 2; }
-+      state.review[w.es] = {due: Date.now() + DAY, interval: 1, times: (state.review[w.es]?.times || 0) + 1};
-+      touchActivity('words');
-+    }
-+    save();
-+    if (ui.route.name === 'vocab') renderWordList();
-+    else render({preserveScroll: true});
-+  }
-+  function filteredWords() {
-+    const q = ui.vocabQuery.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-+    const base = ui.vocabLevel === 'available' ? availableWords() : ui.vocabLevel === 'all' ? words : words.filter(w => w.level === ui.vocabLevel);
-+    return base.filter(w => {
-+      if (ui.vocabStatus === 'known' && !state.known.includes(w.es)) return false;
-+      if (ui.vocabStatus === 'new' && state.known.includes(w.es)) return false;
-+      if (ui.vocabStatus === 'due' && (!state.review[w.es] || state.review[w.es].due > Date.now())) return false;
-+      if (q && !`${w.es} ${w.en} ${w.ru || ''}`.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)) return false;
-+      return true;
-+    });
-+  }
-+  function renderVocab() {
-+    $('#page').innerHTML = `${pageHeading('Слова становятся твоими.', 'Слушай, узнавай в примерах и возвращайся к ним вовремя.', `<div class="heading-actions"><button class="btn btn-primary" data-action="review" data-filtered="true">${icon('cards', 16)}Повторить карточки</button></div>`)}<div class="toolbar"><label class="search-field">${icon('search', 17)}<input type="search" data-filter="query" placeholder="Найти слово или перевод…" value="${esc(ui.vocabQuery)}" aria-label="Найти слово или перевод"></label><select class="filter-select" data-filter="level" aria-label="Уровень словаря"><option value="available" ${ui.vocabLevel === 'available' ? 'selected' : ''}>Доступные мне</option><option value="all" ${ui.vocabLevel === 'all' ? 'selected' : ''}>Все уровни</option>${DATA.levels.map(l => `<option value="${l.code}" ${ui.vocabLevel === l.code ? 'selected' : ''}>${l.code} · ${LEVEL_NAMES[l.code]}</option>`).join('')}</select><select class="filter-select" data-filter="status" aria-label="Статус изучения"><option value="all" ${ui.vocabStatus === 'all' ? 'selected' : ''}>Все слова</option><option value="new" ${ui.vocabStatus === 'new' ? 'selected' : ''}>Новые</option><option value="known" ${ui.vocabStatus === 'known' ? 'selected' : ''}>Уже знаю</option><option value="due" ${ui.vocabStatus === 'due' ? 'selected' : ''}>Пора повторить</option></select></div><div class="list-meta" id="vocab-meta"></div><div class="vocab-grid" id="vocab-list"></div>`;
-+    renderWordList();
-+  }
-+  function renderWordList() {
-+    const list = filteredWords();
-+    if (!$('#vocab-list')) return;
-+    $('#vocab-meta').innerHTML = `<span>${list.length} ${plural(list.length, 'слово', 'слова', 'слов')} ${ui.vocabLevel === 'available' ? 'из открытых уроков' : 'в этой подборке'}</span><span>${icon('checkCircle', 14)}Знакомо: ${state.known.length}</span>`;
-+    $('#vocab-list').innerHTML = list.map(wordCard).join('') || `<div class="empty-state">${icon('search', 34)}<h2>Пока ничего не нашлось</h2><p>Попробуй другой запрос или убери фильтры.</p><button class="btn btn-secondary" data-action="clear-filters">Сбросить фильтры</button></div>`;
-+    const b = $('[data-action="review"][data-filtered]');
-+    if (b) b.disabled = !list.length;
-+  }
-+
-+  function startReview(filtered = false, restart = false) {
-+    if (!restart && state.reviewSession && state.reviewSession.index < state.reviewSession.deck.length && !filtered) { navigate('review'); return; }
-+    let source = filtered ? filteredWords() : dueWords();
-+    if (!source.length && !filtered) source = availableWords().filter(w => !state.known.includes(w.es) && !state.review[w.es]);
-+    if (!source.length && !filtered) source = availableWords();
-+    if (!source.length) { toast('В этой подборке пока нет слов. Измени фильтры.'); return; }
-+    const deck = shuffle(source).slice(0, 20).map(w => w.es);
-+    state.reviewSession = {deck, index: 0, flipped: false, good: 0, again: 0};
-+    save();
-+    navigate('review');
-+  }
-+  function renderReview() {
-+    const s = state.reviewSession;
-+    if (!s) {
-+      $('#page').innerHTML = `${pageHeading('Вспомнить — значит закрепить.', 'Короткие повторения помогают словам остаться с тобой.')}<div class="empty-state">${icon('cards', 38)}<h2>Твоя первая колода готова</h2><p>Карточки собраны из открытых тебе уроков. Сначала вспомни перевод, затем переверни карточку.</p><button class="btn btn-primary" data-action="review" data-restart="true">Начать повторение ${icon('right', 16)}</button></div>`;
-+      return;
-+    }
-+    if (s.index >= s.deck.length) {
-+      $('#page').innerHTML = `${pageHeading('Вспомнить — значит закрепить.', 'Повторение завершено. Хорошая работа!')}<div class="review-layout"><section class="result-card"><div class="result-icon">${icon('cards', 32)}</div><h2>Слова стали чуть ближе.</h2><p class="result-sub">Знакомые слова вернутся позже. Сложные — через 10 минут.</p><div class="result-stats"><div class="result-stat"><strong>${s.good}</strong><span>удалось вспомнить</span></div><div class="result-stat"><strong>${s.again}</strong><span>повторим ещё</span></div><div class="result-stat"><strong>${s.deck.length}</strong><span>всего карточек</span></div></div><button class="btn btn-primary" data-action="continue">Продолжить обучение ${icon('right', 16)}</button><div class="result-secondary"><button class="text-link" data-action="review" data-restart="true">${icon('refresh', 14)}Новая подборка</button><a href="#/vocab" class="text-link">К словарю</a></div><div class="result-save">${icon('shield', 14)}Результаты повторения сохранены${storageOK ? ' на устройстве' : ' в памяти'}</div></section></div>`;
-+      return;
-+    }
-+    const w = wordMap.get(s.deck[s.index]);
-+    $('#page').innerHTML = `${pageHeading('Вспомнить — значит закрепить.', 'Не подглядывай сразу. Дай себе несколько секунд.')}<div class="review-layout"><div class="review-session-header"><a href="#/vocab" class="text-link">${icon('left', 14)}К словарю</a><span>Карточка ${s.index + 1} из ${s.deck.length}</span></div>${progressBar(s.index / s.deck.length * 100)}<div class="flash-container mt-20"><button class="icon-button review-sound" data-action="speak" data-text="${esc(w.es)}" aria-label="Послушать: ${esc(w.es)}">${icon('volume', 16)}</button><button class="flash-card ${s.flipped ? 'is-flipped' : ''}" data-action="flip-card" aria-label="${s.flipped ? 'Показать слово' : 'Показать перевод'}"><span class="flash-label">${s.flipped ? (lang() === 'en' ? 'ENGLISH TRANSLATION' : lang() === 'both' ? 'ПЕРЕВОД · RU + EN' : 'ПЕРЕВОД') : 'ESPAÑOL · ' + w.level}</span><span class="flash-word" lang="${s.flipped ? (lang() === 'en' ? 'en' : 'ru') : 'es'}">${s.flipped ? tr(w.ru || w.en, w.en) : esc(w.es)}</span>${s.flipped && w.ex ? `<span class="flash-example" lang="es">${esc(w.ex)}</span>` : ''}<span class="flash-hint">${icon('flip', 14)}${s.flipped ? 'Насколько легко удалось вспомнить?' : 'Нажми, чтобы перевернуть карточку'}</span></button></div><div class="flash-controls">${s.flipped ? `<button class="btn btn-secondary" data-action="rate-card" data-rating="again" data-index="${s.index}">${icon('refresh', 15)}Повторить ещё</button><button class="btn btn-primary" data-action="rate-card" data-rating="good" data-index="${s.index}">${icon('check', 16)}Помню уверенно</button>` : `<button class="btn btn-primary" data-action="flip-card">Показать перевод ${icon('flip', 16)}</button>`}</div><p class="review-spaced-note">${icon('clock', 13)}Уверенные ответы возвращаются через 1, 3, 7 и 14 дней.<br>Если трудно — слово появится раньше. Это нормально.</p><div class="review-stats-strip"><span>${icon('checkCircle', 15)}Вспомнил: ${s.good}</span><span>${icon('refresh', 15)}Повторить: ${s.again}</span></div></div>`;
-+  }
-+  function rateCard(rating, index) {
-+    const s = state.reviewSession;
-+    if (!s || !s.flipped || s.index !== index || s.index >= s.deck.length || !['again', 'good'].includes(rating)) return;
-+    const es = s.deck[s.index], old = state.review[es] || {interval: 0, times: 0};
-+    if (rating === 'good') {
-+      s.good++;
-+      const interval = old.interval < 1 ? 1 : old.interval < 3 ? 3 : old.interval < 7 ? 7 : old.interval < 14 ? 14 : 30;
-+      state.review[es] = {interval, due: Date.now() + interval * DAY, times: old.times + 1};
-+      if (!state.known.includes(es)) state.known.push(es);
-+      if (!state.wordRewards.includes(es)) { state.wordRewards.push(es); state.xp += 2; }
      } else {
 -      const isListen=t==='listen';
 -      const listenBlock=isListen?`<div class="listen-block"><button type="button" class="listen-btn" data-action="speak" data-text="${esc(ex.audio||ex.q)}">${icon('headphones',22)}<span>Послушать</span></button><p class="listen-hint">Нажми и слушай, затем выбери перевод. Можно слушать несколько раз.</p></div>`:'';
@@ -1535,6 +1528,120 @@ diff a/app.js b/app.js	(rejected hunks)
 -      const clear=()=>{button?.classList.remove('is-speaking');button?.removeAttribute('aria-busy');};
 -      utterance.onstart=()=>{button?.classList.add('is-speaking');button?.setAttribute('aria-busy','true');};utterance.onend=clear;
 -      utterance.onerror=e=>{clear();if(!['canceled','interrupted'].includes(e.error))toast('Испанский голос сейчас недоступен в браузере. Попробуй другой вариант в настройках.',true);};
++      const isListen = t === 'listen';
++      const listenBlock = isListen ? `<div class="listen-block"><button type="button" class="listen-btn" data-action="speak" data-text="${esc(ex.audio || ex.q)}">${icon('headphones', 22)}<span>Послушать фразу</span></button><p class="listen-hint">Внимательно прослушай испанскую фразу и выбери верный перевод. Слушать можно сколько угодно раз.</p></div>` : '';
++      body = `${listenBlock}<div class="answer-options">${order.map((original, i) => {
++        const optText = ex.opts[original];
++        const canSpeak = isSpanishOption(optText, ex);
++        return `<div class="answer-option-row"><button class="answer-option ${answered ? (original === ex.a ? 'correct' : original === answer ? 'wrong' : '') : ''}" ${actionAttrs} data-answer="${original}" ${answered ? 'disabled' : ''}><span class="answer-letter">${String.fromCharCode(65 + i)}</span><span>${esc(optText)}</span>${answered && original === ex.a ? icon('check', 18) : answered && original === answer ? icon('x', 18) : ''}</button>${canSpeak ? `<button type="button" class="opt-speak" data-action="speak" data-text="${esc(optText)}" aria-label="Послушать вариант: ${esc(optText)}">${icon('volume', 15)}</button>` : ''}</div>`;
++      }).join('')}</div>${answered ? '' : `<p class="question-note">${icon('info', 14)}Выбери один вариант ответа — сразу появится подробный разбор.</p>`}`;
++    }
++    return `<div class="practice-question">${head}${body}${feedback}</div>`;
++  }
++
++  function lessonQuestionHTML(f) {
++    const s = state.progress[f.lesson.id], i = s.question, es = f.lesson.exercises, score = s.answers.reduce((n, a, j) => n + (isCorrect(es[j], a) ? 1 : 0), 0);
++    return questionHTML(es[i], s.orders[i], s.answers[i], `data-action="lesson-answer" data-id="${f.lesson.id}" data-q="${i}"`, i + 1, es.length, score, '', s.attempt);
++  }
++  const lbl = (long, short) => short ? `<span class="lbl-long">${long}</span><span class="lbl-short">${short}</span>` : `<span>${long}</span>`;
++  function lessonActionsHTML(f) {
++    const s = state.progress[f.lesson.id], id = f.lesson.id, stage = s.stage;
++    if (stage === 'theory') return `<div class="lesson-action-bar" data-bar="theory"><span class="step-helper">Интерактивная теория + медиа</span><div class="lesson-action-right"><button class="text-link" data-action="lesson-stage" data-id="${id}" data-stage="speak">${icon('mic', 14)}<span>Говорение</span></button><button class="text-link hide-sm" data-action="lesson-stage" data-id="${id}" data-stage="practice">К практике</button><button class="btn btn-primary" data-action="lesson-stage" data-id="${id}" data-stage="words">${lbl('К новым словам', 'К словам')} ${icon('right', 15)}</button></div></div>`;
++    if (stage === 'words') return `<div class="lesson-action-bar" data-bar="words"><button class="btn btn-secondary" data-action="lesson-stage" data-id="${id}" data-stage="theory">${icon('left', 14)}<span>Теория</span></button><div class="lesson-action-right"><button class="btn btn-secondary btn-icon-sm" data-action="lesson-stage" data-id="${id}" data-stage="speak" aria-label="Говорение">${icon('mic', 15)}<span class="hide-sm-text">Говорение</span></button><button class="btn btn-primary" data-action="lesson-stage" data-id="${id}" data-stage="practice">${lbl('Потренироваться', 'Практика')} ${icon('right', 15)}</button></div></div>`;
++    if (stage === 'speak') return `<div class="lesson-action-bar" data-bar="speak"><button class="btn btn-secondary" data-action="lesson-stage" data-id="${id}" data-stage="words">${icon('left', 14)}<span>К словам</span></button><button class="btn btn-primary" data-action="lesson-stage" data-id="${id}" data-stage="practice">${lbl('Перейти к заданиям', 'К заданиям')} ${icon('right', 15)}</button></div>`;
++    const answered = s.answers[s.question] !== null;
++    return `<div class="lesson-action-bar" data-bar="practice"><button class="btn btn-secondary" data-action="lesson-stage" data-id="${id}" data-stage="words">${icon('left', 14)}<span>К словам</span></button><span class="step-helper action-counter">${s.question + 1} / ${s.answers.length}</span><button class="btn btn-primary" data-action="lesson-next-question" data-id="${id}" data-q="${s.question}" ${answered ? '' : 'disabled'}>${lbl('Следующее задание', 'Дальше')} ${icon('right', 15)}</button></div>`;
++  }
++  function lessonResultHTML(f) {
++    const s = state.progress[f.lesson.id], es = f.lesson.exercises, score = s.answers.reduce((n, a, i) => n + (isCorrect(es[i], a) ? 1 : 0), 0), passed = score >= Math.ceil(es.length * .6), next = flat[nextIndex()], canNext = next && next.lesson.id !== f.lesson.id && isUnlocked(next.index), already = s.wasCompleted, moduleDone = flat.filter(x => x.unit.id === f.unit.id).every(x => isDone(x.lesson.id));
++    const title = passed ? 'Урок пройден. ¡Muy bien!' : already ? 'Повторение завершено' : 'Давай закрепим ещё раз.';
++    return `<section class="result-card" data-result="${passed ? 'passed' : 'retry'}"><div class="result-icon">${icon(passed ? 'check' : 'refresh', 34)}</div><h2>${title}</h2><p class="result-sub">${passed ? 'Ещё один понятный шаг в твоём испанском.' : `Для завершения нужно минимум ${Math.ceil(es.length * .6)} верных из ${es.length}. Разбор ниже поможет спокойно разобраться.`}</p><div class="result-stats"><div class="result-stat"><strong>${score} / ${es.length}</strong><span>верных ответов</span></div><div class="result-stat"><strong>+${s.xpEarned}</strong><span>XP за эту попытку</span></div><div class="result-stat"><strong>${Math.round(score / es.length * 100)}%</strong><span>результат</span></div></div>
++      ${passed || already ? (canNext ? `<button class="btn btn-primary" data-action="open-lesson" data-id="${next.lesson.id}">${already ? 'Продолжить курс' : 'К следующему уроку'} ${icon('right', 17)}</button><p class="next-lesson-preview">Дальше: ${esc(next.lesson.title)}</p>` : `<button class="btn btn-primary" data-action="practice">К закреплению знаний ${icon('right', 17)}</button><p class="next-lesson-preview">Отличный момент, чтобы закрепить материал в практике.</p>`) : `<button class="btn btn-primary" data-action="retry-lesson" data-id="${f.lesson.id}">Попробовать ещё раз ${icon('refresh', 16)}</button>`}
++      <div class="result-save">${icon('shield', 14)}${storageOK ? (passed ? 'Результат сохранён' + (canNext ? ' · следующий урок открыт' : '') : already ? 'Урок остаётся пройденным · результат повторения сохранён' : 'Ответы сохранены · можно вернуться к объяснению') : 'Результат в памяти · скачай копию в настройках'}</div>
++      ${moduleDone && passed ? `<div class="module-finished">${icon('award', 18)}Модуль «${esc(f.unit.title)}» завершён!</div>` : ''}
++      <div class="result-secondary"><button class="text-link" data-action="lesson-stage" data-id="${f.lesson.id}" data-stage="theory">${icon('book', 14)}Вернуться к теории</button><a class="text-link" href="#/course/${f.level}">${icon('route', 14)}К маршруту</a>${passed || already ? `<button class="text-link" data-action="retry-lesson" data-id="${f.lesson.id}">${icon('refresh', 14)}Повторить практику</button>` : ''}</div></section>
++      <details class="answer-review" ${passed ? '' : 'open'}><summary>Разобрать ответы · ${score} из ${es.length} верно</summary>${es.map((e, i) => {
++        const spk = speakableCorrect(e);
++        return `<div class="answer-review-item"><h4>${icon(isCorrect(e, s.answers[i]) ? 'checkCircle' : 'info', 15)} <span>${i + 1}. ${esc(e.q)}</span> <span class="ex-type-tag">${TYPE_LABEL[exType(e)] || ''}</span></h4><p>Твой ответ: <strong>${esc(answerText(e, s.answers[i]))}</strong></p>${!isCorrect(e, s.answers[i]) ? `<p class="review-answer">Правильно: ${esc(correctText(e))}</p>` : ''}<p>${tr(e.why_ru || e.why, e.why)}</p>${spk ? `<div class="review-speak">${speakBtn(spk, 'Послушать правильный ответ')}</div>` : ''}</div>`;
++      }).join('')}</details>`;
++  }
++
++  function toggleKnown(index) {
++    const w = words[index];
++    if (!w) return;
++    const known = state.known.includes(w.es);
++    if (known) {
++      state.known = state.known.filter(v => v !== w.es);
++      state.review[w.es] = {due: Date.now(), interval: 0, times: state.review[w.es]?.times || 0};
++    } else {
++      state.known.push(w.es);
++      if (!state.wordRewards.includes(w.es)) { state.wordRewards.push(w.es); state.xp += 2; }
++      state.review[w.es] = {due: Date.now() + DAY, interval: 1, times: (state.review[w.es]?.times || 0) + 1};
++      touchActivity('words');
++    }
++    save();
++    if (ui.route.name === 'vocab') renderWordList();
++    else render({preserveScroll: true});
++  }
++  function filteredWords() {
++    const q = ui.vocabQuery.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
++    const base = ui.vocabLevel === 'available' ? availableWords() : ui.vocabLevel === 'all' ? words : words.filter(w => w.level === ui.vocabLevel);
++    return base.filter(w => {
++      if (ui.vocabStatus === 'known' && !state.known.includes(w.es)) return false;
++      if (ui.vocabStatus === 'new' && state.known.includes(w.es)) return false;
++      if (ui.vocabStatus === 'due' && (!state.review[w.es] || state.review[w.es].due > Date.now())) return false;
++      if (q && !`${w.es} ${w.en} ${w.ru || ''}`.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)) return false;
++      return true;
++    });
++  }
++  function renderVocab() {
++    $('#page').innerHTML = `${pageHeading('Слова становятся твоими.', 'Слушай, узнавай в примерах и возвращайся к ним вовремя.', `<div class="heading-actions"><button class="btn btn-primary" data-action="review" data-filtered="true">${icon('cards', 16)}Повторить карточки</button></div>`)}<div class="toolbar"><label class="search-field">${icon('search', 17)}<input type="search" data-filter="query" placeholder="Найти слово или перевод…" value="${esc(ui.vocabQuery)}" aria-label="Найти слово или перевод"></label><select class="filter-select" data-filter="level" aria-label="Уровень словаря"><option value="available" ${ui.vocabLevel === 'available' ? 'selected' : ''}>Доступные мне</option><option value="all" ${ui.vocabLevel === 'all' ? 'selected' : ''}>Все уровни</option>${DATA.levels.map(l => `<option value="${l.code}" ${ui.vocabLevel === l.code ? 'selected' : ''}>${l.code} · ${LEVEL_NAMES[l.code]}</option>`).join('')}</select><select class="filter-select" data-filter="status" aria-label="Статус изучения"><option value="all" ${ui.vocabStatus === 'all' ? 'selected' : ''}>Все слова</option><option value="new" ${ui.vocabStatus === 'new' ? 'selected' : ''}>Новые</option><option value="known" ${ui.vocabStatus === 'known' ? 'selected' : ''}>Уже знаю</option><option value="due" ${ui.vocabStatus === 'due' ? 'selected' : ''}>Пора повторить</option></select></div><div class="list-meta" id="vocab-meta"></div><div class="vocab-grid" id="vocab-list"></div>`;
++    renderWordList();
++  }
++  function renderWordList() {
++    const list = filteredWords();
++    if (!$('#vocab-list')) return;
++    $('#vocab-meta').innerHTML = `<span>${list.length} ${plural(list.length, 'слово', 'слова', 'слов')} ${ui.vocabLevel === 'available' ? 'из открытых уроков' : 'в этой подборке'}</span><span>${icon('checkCircle', 14)}Знакомо: ${state.known.length}</span>`;
++    $('#vocab-list').innerHTML = list.map(wordCard).join('') || `<div class="empty-state">${icon('search', 34)}<h2>Пока ничего не нашлось</h2><p>Попробуй другой запрос или убери фильтры.</p><button class="btn btn-secondary" data-action="clear-filters">Сбросить фильтры</button></div>`;
++    const b = $('[data-action="review"][data-filtered]');
++    if (b) b.disabled = !list.length;
++  }
++
++  function startReview(filtered = false, restart = false) {
++    if (!restart && state.reviewSession && state.reviewSession.index < state.reviewSession.deck.length && !filtered) { navigate('review'); return; }
++    let source = filtered ? filteredWords() : dueWords();
++    if (!source.length && !filtered) source = availableWords().filter(w => !state.known.includes(w.es) && !state.review[w.es]);
++    if (!source.length && !filtered) source = availableWords();
++    if (!source.length) { toast('В этой подборке пока нет слов. Измени фильтры.'); return; }
++    const deck = shuffle(source).slice(0, 20).map(w => w.es);
++    state.reviewSession = {deck, index: 0, flipped: false, good: 0, again: 0};
++    save();
++    navigate('review');
++  }
++  function renderReview() {
++    const s = state.reviewSession;
++    if (!s) {
++      $('#page').innerHTML = `${pageHeading('Вспомнить — значит закрепить.', 'Короткие повторения помогают словам остаться с тобой.')}<div class="empty-state">${icon('cards', 38)}<h2>Твоя первая колода готова</h2><p>Карточки собраны из открытых тебе уроков. Сначала вспомни перевод, затем переверни карточку.</p><button class="btn btn-primary" data-action="review" data-restart="true">Начать повторение ${icon('right', 16)}</button></div>`;
++      return;
++    }
++    if (s.index >= s.deck.length) {
++      $('#page').innerHTML = `${pageHeading('Вспомнить — значит закрепить.', 'Повторение завершено. Хорошая работа!')}<div class="review-layout"><section class="result-card"><div class="result-icon">${icon('cards', 32)}</div><h2>Слова стали чуть ближе.</h2><p class="result-sub">Знакомые слова вернутся позже. Сложные — через 10 минут.</p><div class="result-stats"><div class="result-stat"><strong>${s.good}</strong><span>удалось вспомнить</span></div><div class="result-stat"><strong>${s.again}</strong><span>повторим ещё</span></div><div class="result-stat"><strong>${s.deck.length}</strong><span>всего карточек</span></div></div><button class="btn btn-primary" data-action="continue">Продолжить обучение ${icon('right', 16)}</button><div class="result-secondary"><button class="text-link" data-action="review" data-restart="true">${icon('refresh', 14)}Новая подборка</button><a href="#/vocab" class="text-link">К словарю</a></div><div class="result-save">${icon('shield', 14)}Результаты повторения сохранены${storageOK ? ' на устройстве' : ' в памяти'}</div></section></div>`;
++      return;
++    }
++    const w = wordMap.get(s.deck[s.index]);
++    $('#page').innerHTML = `${pageHeading('Вспомнить — значит закрепить.', 'Не подглядывай сразу. Дай себе несколько секунд.')}<div class="review-layout"><div class="review-session-header"><a href="#/vocab" class="text-link">${icon('left', 14)}К словарю</a><span>Карточка ${s.index + 1} из ${s.deck.length}</span></div>${progressBar(s.index / s.deck.length * 100)}<div class="flash-container mt-20"><button class="icon-button review-sound" data-action="speak" data-text="${esc(w.es)}" aria-label="Послушать: ${esc(w.es)}">${icon('volume', 16)}</button><button class="flash-card ${s.flipped ? 'is-flipped' : ''}" data-action="flip-card" aria-label="${s.flipped ? 'Показать слово' : 'Показать перевод'}"><span class="flash-label">${s.flipped ? (lang() === 'en' ? 'ENGLISH TRANSLATION' : lang() === 'both' ? 'ПЕРЕВОД · RU + EN' : 'ПЕРЕВОД') : 'ESPAÑOL · ' + w.level}</span><span class="flash-word" lang="${s.flipped ? (lang() === 'en' ? 'en' : 'ru') : 'es'}">${s.flipped ? tr(w.ru || w.en, w.en) : esc(w.es)}</span>${s.flipped && w.ex ? `<span class="flash-example" lang="es">${esc(w.ex)}</span>` : ''}<span class="flash-hint">${icon('flip', 14)}${s.flipped ? 'Насколько легко удалось вспомнить?' : 'Нажми, чтобы перевернуть карточку'}</span></button></div><div class="flash-controls">${s.flipped ? `<button class="btn btn-secondary" data-action="rate-card" data-rating="again" data-index="${s.index}">${icon('refresh', 15)}Повторить ещё</button><button class="btn btn-primary" data-action="rate-card" data-rating="good" data-index="${s.index}">${icon('check', 16)}Помню уверенно</button>` : `<button class="btn btn-primary" data-action="flip-card">Показать перевод ${icon('flip', 16)}</button>`}</div><p class="review-spaced-note">${icon('clock', 13)}Уверенные ответы возвращаются через 1, 3, 7 и 14 дней.<br>Если трудно — слово появится раньше. Это нормально.</p><div class="review-stats-strip"><span>${icon('checkCircle', 15)}Вспомнил: ${s.good}</span><span>${icon('refresh', 15)}Повторить: ${s.again}</span></div></div>`;
++  }
++  function rateCard(rating, index) {
++    const s = state.reviewSession;
++    if (!s || !s.flipped || s.index !== index || s.index >= s.deck.length || !['again', 'good'].includes(rating)) return;
++    const es = s.deck[s.index], old = state.review[es] || {interval: 0, times: 0};
++    if (rating === 'good') {
++      s.good++;
++      const interval = old.interval < 1 ? 1 : old.interval < 3 ? 3 : old.interval < 7 ? 7 : old.interval < 14 ? 14 : 30;
++      state.review[es] = {interval, due: Date.now() + interval * DAY, times: old.times + 1};
++      if (!state.known.includes(es)) state.known.push(es);
++      if (!state.wordRewards.includes(es)) { state.wordRewards.push(es); state.xp += 2; }
++    } else {
 +      s.again++;
 +      state.review[es] = {interval: 0, due: Date.now() + 600000, times: old.times + 1};
 +      state.known = state.known.filter(w => w !== es);
@@ -1636,7 +1743,7 @@ diff a/app.js b/app.js	(rejected hunks)
 +    $('#page').innerHTML = `<a class="back-link" href="#/practice">${icon('left', 14)}К практике</a>
 +    ${pageHeading('Живой испанский: песни, мемы и сценки', 'То, ради чего ты учишь язык: открывай реальные строчки хитов, юмор и мини-диалоги, которые ты уже понимаешь!')}
 +    <div class="media-filter-bar" role="tablist">
-+      ${[['unlocked', 'Уже по силам мне'], ['all', 'Все 56 уроков'], ...DATA.levels.map(l => [l.code, l.code])].map(([v, lbl]) => `<button type="button" class="visual-tab ${flt === v ? 'active' : ''}" data-action="set-media-filter" data-value="${v}">${esc(lbl)}</button>`).join('')}
++      ${[['unlocked', 'Уже по силам мне'], ['all', `Все ${flat.length} уроков`], ...DATA.levels.map(l => [l.code, l.code])].map(([v, lbl]) => `<button type="button" class="visual-tab ${flt === v ? 'active' : ''}" data-action="set-media-filter" data-value="${v}">${esc(lbl)}</button>`).join('')}
 +    </div>
 +    <div class="media-hub-stack">${list.map(f => `<section class="media-hub-lesson">
 +      <div class="media-hub-lesson-head">
@@ -1661,7 +1768,7 @@ diff a/app.js b/app.js	(rejected hunks)
 +    const pool = quizPool(), s = state.practiceSession;
 +    $('#page').innerHTML = `${pageHeading('Не просто знать. Уметь.', 'Закрепляй пройденное, тренируй произношение вслух и проверяй себя на реальных песнях и мемах.')}${s && !s.finished ? `<div class="info-note practice-resume-banner">${icon('clock', 18)}<p>У тебя есть незаконченная тренировка. <a class="text-link" href="#/practice/${s.kind}">Продолжить с задания ${s.index + 1} ${icon('right', 13)}</a></p></div>` : ''}<div class="practice-cards">
 +      <article class="practice-mode-card"><div class="mode-icon">${icon('mic', 24)}</div><h2>Говорение и произношение</h2><p>Произноси живые испанские фразы в микрофон: умный разбор подсветит каждое слово, покажет транскрипцию и даст записать свой голос.</p><div class="lesson-meta"><span>${icon('mic', 14)}Распознавание речи</span><span>${icon('star', 14)}+10 XP в день</span></div><a class="btn btn-primary" href="#/practice/speak">Тренировать речь ${icon('right', 16)}</a></article>
-+      <article class="practice-mode-card"><div class="mode-icon mode-icon-warm">${icon('music', 24)}</div><h2>Песни, мемы и сценки</h2><p>Строчки из реальных испаноязычных хитов, понятные мемы и озвученные сценки к каждому уроку — убедись, сколько ты уже понимаешь!</p><div class="lesson-meta"><span>${icon('music', 14)}56 хитов и мемов</span><span>${icon('film', 14)}Живой контекст</span></div><a class="btn btn-secondary" href="#/practice/media">Открыть медиатеку ${icon('right', 16)}</a></article>
++      <article class="practice-mode-card"><div class="mode-icon mode-icon-warm">${icon('music', 24)}</div><h2>Песни, мемы и сценки</h2><p>Строчки из реальных испаноязычных хитов, понятные мемы и озвученные сценки к каждому уроку — убедись, сколько ты уже понимаешь!</p><div class="lesson-meta"><span>${icon('music', 14)}${flat.length} хитов и мемов</span><span>${icon('film', 14)}Живой контекст</span></div><a class="btn btn-secondary" href="#/practice/media">Открыть медиатеку ${icon('right', 16)}</a></article>
 +      <article class="practice-mode-card"><div class="mode-icon">${icon('target', 24)}</div><h2>Проверка по пройденному</h2><p>Только знакомые темы из завершённых уроков: выбор ответа и аудирование. После каждого шага — понятный разбор.</p><div class="lesson-meta"><span>${icon('clock', 14)}3–5 мин</span><span>${icon('checkCircle', 14)}${Math.min(pool.length, 10)} заданий</span></div><button class="btn btn-primary" data-action="start-quiz">Проверить себя ${icon('right', 16)}</button></article>
 +      <article class="practice-mode-card"><div class="mode-icon mode-icon-warm">${icon('pen', 23)}</div><h2>Глаголы без запинки</h2><p>Один глагол, одно время, все шесть лиц подряд с озвучкой. Лучший способ довести спряжения до автоматизма.</p><div class="mode-controls"><label>Глагол<select class="filter-select" data-conj="verb">${Object.entries(VERBS).map(([v, label]) => `<option value="${v}" ${ui.conjVerb === v ? 'selected' : ''}>${label}</option>`).join('')}</select></label><label>Время<select class="filter-select" data-conj="time">${Object.entries(TIMES).map(([t, label]) => `<option value="${t}" ${ui.conjTime === t ? 'selected' : ''}>${label}</option>`).join('')}</select></label></div><button class="btn btn-secondary" data-action="start-conj">Потренироваться ${icon('right', 16)}</button></article>
 +    </div><div class="info-note">${icon('info', 18)}<p>За успешную тренировку начисляется +10 XP один раз в день для каждого режима. Повторять можно сколько угодно.</p></div>${grammarHTML()}`;
@@ -1689,7 +1796,7 @@ diff a/app.js b/app.js	(rejected hunks)
 +      return;
 +    }
 +    const i = s.index, q = practiceQuestion(s.items[i], s.kind), answered = s.answers[i] !== null;
-+    $('#page').innerHTML = `<a class="back-link" href="#/practice">${icon('left', 14)}К практике</a>${pageHeading(h, s.kind === 'quiz' ? 'Знакомые темы, новые уверенные ответы.' : 'Обрати внимание на лицо, время и ударение.')}<div class="practice-player">${questionHTML(q, q.opts.map((_, j) => j), s.answers[i], `data-action="practice-answer" data-q="${i}"`, i + 1, s.items.length, score)}<div class="lesson-action-bar"><span class="step-helper">Ответы сохраняются автоматически</span><button class="btn btn-primary" data-action="practice-next" data-q="${i}" ${answered ? '' : 'disabled'}>Следующее задание ${icon('right', 15)}</button></div></div>`;
++    $('#page').innerHTML = `<a class="back-link" href="#/practice">${icon('left', 14)}К практике</a>${pageHeading(h, s.kind === 'quiz' ? 'Знакомые темы, новые уверенные ответы.' : 'Обрати внимание на лицо, время и ударение.')}<div class="practice-player">${questionHTML(q, q.opts.map((_, j) => j), s.answers[i], `data-action="practice-answer" data-q="${i}"`, i + 1, s.items.length, score)}<div class="lesson-action-bar" data-bar="practice"><span class="step-helper">Ответы сохраняются автоматически</span><button class="btn btn-primary" data-action="practice-next" data-q="${i}" ${answered ? '' : 'disabled'}>${lbl('Следующее задание', 'Дальше')} ${icon('right', 15)}</button></div></div>`;
 +  }
 +  function answerPractice(qi, answer) {
 +    const s = state.practiceSession;
@@ -1707,10 +1814,11 @@ diff a/app.js b/app.js	(rejected hunks)
 +    const s = state.practiceSession;
 +    if (!s || s.finished || s.index !== qi || s.answers[qi] === null) return;
 +    const i = s.answers.findIndex((a, j) => j > qi && a === null);
-+    if (i < 0) finishPractice();
-+    else { s.index = i; save(); }
++    if (i < 0) { finishPractice(); render(); window.scrollTo(0, 0); return; }
++    s.index = i;
++    save();
 +    render();
-+    window.scrollTo(0, 0);
++    revealQuestion();
 +  }
 +
 +  function renderProgress() {
@@ -2229,7 +2337,7 @@ diff a/app.js b/app.js	(rejected hunks)
 +        save();
 +        if ($('#modal').open) settingsModal();
 +        else render({preserveScroll: true});
-+        toast(state.settings.freeNav ? 'Свободный доступ включён: все 56 уроков открыты!' : 'Включён последовательный режим по шагам.');
++        toast(state.settings.freeNav ? `Свободный доступ включён: все ${flat.length} уроков открыты!` : 'Включён последовательный режим по шагам.');
 +        break;
 +      case 'sync-modal': syncModal(); break;
 +      case 'sync-mode':
@@ -2548,13 +2656,6 @@ diff a/app.js b/app.js	(rejected hunks)
 +      case 'set-media-filter': ui.mediaFilter = b.dataset.value || 'unlocked'; render({preserveScroll: true}); break;
 +      case 'menu': document.body.classList.toggle('menu-open'); b.setAttribute('aria-expanded', String(document.body.classList.contains('menu-open'))); break;
 +      case 'close-menu': closeMenu(); break;
-+    }
-+  });
-+
-+  document.addEventListener('keydown', event => {
-+    if ((event.key === 'Enter' || event.key === ' ') && event.target.matches?.('[role="button"][data-action^="match-"]')) {
-+      event.preventDefault();
-+      event.target.click();
      }
    });
 -  document.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches?.('[role="button"][data-action^="match-"]')){event.preventDefault();event.target.click();}});
@@ -2563,6 +2664,13 @@ diff a/app.js b/app.js	(rejected hunks)
 -    if(el.matches('[data-filter="query"]')){ui.vocabQuery=el.value;renderWordList();}
 -    if(el.matches('[data-note]')&&byId[el.dataset.note]){state.notes[el.dataset.note]=el.value.slice(0,10000);save();}
 -    if(el.id==='reset-input')$('#reset-button').disabled=el.value.trim().toUpperCase()!=='СБРОСИТЬ';
++
++  document.addEventListener('keydown', event => {
++    if ((event.key === 'Enter' || event.key === ' ') && event.target.matches?.('[role="button"][data-action^="match-"]')) {
++      event.preventDefault();
++      event.target.click();
++    }
++  });
 +  document.addEventListener('input', event => {
 +    const el = event.target;
 +    if (el.matches('[data-filter="query"]')) { ui.vocabQuery = el.value; renderWordList(); }
@@ -2681,6 +2789,7 @@ diff a/app.js b/app.js	(rejected hunks)
 +  }
 +
 +  save(true);
++  installPagePatcher();
 +  ui.route = routeFromHash();
 +  routeReady = true;
 +  render();

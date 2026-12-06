@@ -21,9 +21,9 @@ diff a/index.html b/index.html	(rejected hunks)
 -  <link rel="stylesheet" href="styles.css">
 -  <script defer src="assets/course-data.js"></script>
 -  <script defer src="app.js"></script>
-+  <link rel="stylesheet" href="styles.css?v=20261205v6">
-+  <script defer src="assets/course-data.js?v=20261205v6"></script>
-+  <script defer src="app.js?v=20261205v6"></script>
++  <link rel="stylesheet" href="styles.css?v=20261206v11">
++  <script defer src="assets/course-data.js?v=20261206v11"></script>
++  <script defer src="app.js?v=20261206v11"></script>
  </head>
  <body>
 +  <div class="liquid-bg" aria-hidden="true">

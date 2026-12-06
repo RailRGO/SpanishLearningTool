@@ -1,5 +1,5 @@
 diff a/styles.css b/styles.css	(rejected hunks)
-@@ -1,169 +1,5727 @@
+@@ -1,169 +1,5841 @@
 -/* Ruta · a quieter place to learn */
 -@font-face{font-family:'Manrope';src:url('assets/fonts/manrope.ttf') format('truetype');font-style:normal;font-weight:200 800;font-display:swap}
 -:root{--forest:#244e3e;--forest-dark:#183d2e;--green:#43755a;--sage:#e9f0e6;--mint:#f0f5ec;--ink:#27392f;--muted:#849087;--text:#66756b;--bg:#f7f8f4;--paper:#fff;--line:#e7ebe3;--orange:#ce8760;--orange-soft:#faf0e5;--red:#a95046;--red-soft:#fbefeb;--radius:18px;--font:'Manrope',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
@@ -5895,4 +5895,118 @@ diff a/styles.css b/styles.css	(rejected hunks)
 +    transition-duration: 0.01ms !important;
 +    scroll-behavior: auto !important;
 +  }
++}
++
++/* ==========================================================================
++   v7 · Stable exercises + single-row lesson action bar
++   ========================================================================== */
++#page { overflow-anchor: auto; }
++.answer-option,
++.match-left,
++.match-right,
++.order-word,
++.btn { -webkit-tap-highlight-color: transparent; }
++@media (hover: none) {
++  .btn:hover:not(:disabled),
++  .answer-option:hover:not(:disabled) { transform: none; }
++}
++
++.lesson-action-bar {
++  flex-wrap: nowrap;
++  min-width: 0;
++}
++.lesson-action-bar > .btn,
++.lesson-action-right .btn {
++  flex: 0 1 auto;
++  min-width: 0;
++}
++.lesson-action-bar > .btn-primary,
++.lesson-action-right { margin-left: auto; }
++.lesson-action-right {
++  min-width: 0;
++  flex-wrap: nowrap;
++  justify-content: flex-end;
++}
++.lesson-action-bar .action-counter {
++  flex: 1 1 auto;
++  text-align: center;
++  font-variant-numeric: tabular-nums;
++}
++.lesson-action-bar .text-link { white-space: nowrap; }
++.btn .lbl-short { display: none; }
++
++@media (max-width: 560px) {
++  .lesson-action-bar {
++    flex-wrap: nowrap;
++    gap: 8px;
++    padding: 9px 10px;
++    border-radius: 18px;
++  }
++  .lesson-action-bar .step-helper { display: none; }
++  .lesson-action-right {
++    width: auto;
++    gap: 8px;
++    justify-content: flex-end;
++  }
++  .lesson-action-bar .btn {
++    padding: 10px 13px;
++    gap: 6px;
++    font-size: 13px;
++    border-radius: 13px;
++  }
++  .lesson-action-bar .text-link { font-size: 12.5px; gap: 4px; }
++  .lesson-action-bar .hide-sm { display: none; }
++  .lesson-action-bar .btn-icon-sm { padding: 10px 11px; }
++  .lesson-action-bar .btn-icon-sm .hide-sm-text { display: none; }
++}
++@media (max-width: 420px) {
++  .lesson-action-bar[data-bar="words"] .btn .lbl-long,
++  .lesson-action-bar[data-bar="speak"] .btn .lbl-long,
++  .lesson-action-bar[data-bar="theory"] .btn .lbl-long { display: none; }
++  .lesson-action-bar[data-bar="words"] .btn .lbl-short,
++  .lesson-action-bar[data-bar="speak"] .btn .lbl-short,
++  .lesson-action-bar[data-bar="theory"] .btn .lbl-short { display: inline; }
++}
++@media (max-width: 350px) {
++  .lesson-action-bar .btn .lbl-long { display: none; }
++  .lesson-action-bar .btn .lbl-short { display: inline; }
++  .lesson-action-bar .btn { padding: 10px 11px; }
++}
++
++/* ===== v7.1: bar never wraps text, extra visual tones, illustrative song badge ===== */
++.lesson-action-bar .btn,
++.lesson-action-bar .text-link { white-space: nowrap; }
++.lesson-action-bar .action-counter { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++@media (max-width: 380px) {
++  .lesson-action-bar[data-bar="practice"] .btn .lbl-long { display: none; }
++  .lesson-action-bar[data-bar="practice"] .btn .lbl-short { display: inline; }
++}
++.formula-piece.tone-indigo {
++  border-color: rgba(99, 102, 241, 0.34);
++  background: linear-gradient(145deg, rgba(238, 242, 255, 0.92), rgba(255, 255, 255, 0.9));
++}
++.formula-piece.tone-indigo small { color: #4338ca; }
++.formula-piece.tone-sky {
++  border-color: rgba(14, 165, 233, 0.38);
++  background: linear-gradient(145deg, rgba(240, 249, 255, 0.94), rgba(255, 255, 255, 0.9));
++}
++.formula-piece.tone-sky small { color: #0369a1; }
++.formula-piece.tone-violet {
++  border-color: rgba(168, 85, 247, 0.36);
++  background: linear-gradient(145deg, rgba(250, 245, 255, 0.94), rgba(255, 255, 255, 0.9));
++}
++.formula-piece.tone-violet small { color: #7e22ce; }
++.contrast-card.tone-indigo { border-color: rgba(99, 102, 241, 0.26); }
++.song-badge.is-illustrative {
++  background: rgba(14, 165, 233, 0.13);
++  color: #0369a1;
++  cursor: help;
++}
++
++/* Keep the whole course selector visible instead of hiding later levels off-screen. */
++@media (max-width: 560px) {
++  .level-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; padding: 5px; overflow: visible; }
++  .level-tab { min-width: 0; min-height: 44px; padding: 7px 2px; align-items: center; text-align: center; border-radius: 12px; }
++  .level-tab strong { font-size: 14px; }
++  .level-tab small { display: none; }
 +}

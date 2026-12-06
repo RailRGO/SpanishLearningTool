@@ -1,15 +1,19 @@
 /* Browser regression suite. The static server exists only for this finite test run. */
-const {chromium}=require('../.tools/node_modules/playwright');
+// Accept either standard Playwright or playwright-core with an explicit browser executable.
+let chromium;
+try { ({chromium}=require('playwright')); }
+catch { try { ({chromium}=require('playwright-core')); } catch { ({chromium}=require('../.tools/node_modules/playwright')); } }
 const assert=require('node:assert/strict');
 const fs=require('node:fs');const http=require('node:http');const path=require('node:path');const vm=require('node:vm');
-const root=path.resolve(__dirname,'..'),sandbox={window:{}};
+const root=path.resolve(__dirname,'..'),sandbox={window:{}}, output=process.env.RUTA_TEST_OUTPUT || __dirname;
+fs.mkdirSync(output,{recursive:true});
 vm.runInNewContext(fs.readFileSync(path.join(root,'assets/course-data.js'),'utf8'),sandbox);
 const data=JSON.parse(JSON.stringify(sandbox.window.RUTA_DATA));
 const lessons=data.curriculum.flatMap(level=>level.units.flatMap(unit=>unit.lessons));
 const BASE='http://127.0.0.1:4174/';
 const server=http.createServer((req,res)=>{let pathname=decodeURIComponent(req.url.split('?')[0]);if(pathname==='/')pathname='/index.html';try{const file=path.join(root,pathname),type={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.ttf':'font/ttf','.json':'application/json'}[path.extname(file)];res.setHeader('Content-Type',type||'application/octet-stream');res.end(fs.readFileSync(file));}catch(e){res.statusCode=404;res.end('Not found');}});
 let browser;const results=[];const errors=[];
-async function fresh(options={}){const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'reduce',...options});const page=await context.newPage();page.setDefaultTimeout(6000);page.on('pageerror',e=>errors.push(e.stack));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});await page.goto(BASE);return {page,context};}
+async function fresh(options={}){const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'reduce',...options});const page=await context.newPage();page.setDefaultTimeout(6000);page.on('pageerror',e=>errors.push(e.stack));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});await page.goto(BASE);if(process.env.RUTA_FAST_TESTS) await page.addStyleTag({content:'*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation:none!important;transition:none!important}'});return {page,context};}
 const getState=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('ruta_progress')));
 async function seed(page,state){await page.evaluate(s=>localStorage.setItem('ruta_progress',JSON.stringify(s)),state);await page.reload();}
 async function go(page,hash){await page.evaluate(h=>location.hash=h,hash);await page.waitForFunction(h=>location.hash===h,hash);await page.waitForTimeout(20);}
