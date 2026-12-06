@@ -42,7 +42,12 @@
     zap:'<polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/>',
     eye:'<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.8"/>'
   };
-  function icon(name, size = 20, cls = '') { return `<svg width="${size}" height="${size}" class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.book}</svg>`; }
+  const iconCache = new Map();
+  function icon(name, size = 20, cls = '') {
+    const key = `${name}:${size}:${cls}`;
+    if (!iconCache.has(key)) iconCache.set(key, `<svg width="${size}" height="${size}" class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.book}</svg>`);
+    return iconCache.get(key);
+  }
   const shuffle = a => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
   const shuffleDistinct = a => {
     if (a.length < 2) return [...a];
@@ -126,7 +131,8 @@
     {es: 'tranquilo', ru: 'спокойный · не переживай', en: 'calm · take it easy', ex: '«Tranquilo, todo va a salir bien.»', tr: 'Спокойно, всё получится отлично.'}
   ];
   const langToggleHTML = () => `<div class="lang-toggle" role="group" aria-label="Язык объяснений"><span class="lang-toggle-label">Объяснения:</span><div class="lang-pill-group">${[['ru','RU'],['en','EN'],['both','RU+EN']].map(([v,t])=>`<button type="button" class="lang-btn ${lang()===v?'active':''}" data-action="set-lang" data-value="${v}" aria-pressed="${lang()===v}">${t}</button>`).join('')}</div></div>`;
-  const niceDate = () => { const s = new Intl.DateTimeFormat('ru-RU', {weekday:'long', day:'numeric', month:'long'}).format(new Date()); return s[0].toUpperCase() + s.slice(1); };
+  const dateFormatter = new Intl.DateTimeFormat('ru-RU', {weekday:'long', day:'numeric', month:'long'});
+  const niceDate = () => { const s = dateFormatter.format(new Date()); return s[0].toUpperCase() + s.slice(1); };
 
   const flat = [];
   DATA.curriculum.forEach((lev, li) => lev.units.forEach((unit, ui) => unit.lessons.forEach((lesson, lei) => flat.push({index: flat.length, level: lev.level, li, ui, lei, unit, lesson}))));
@@ -305,7 +311,7 @@
   let state = load();
   let cloud = loadCloud();
   let syncBusy = false, syncError = '', syncTimer = null, deferredInstallPrompt = null;
-  const ui = {route:{name:'home'}, vocabQuery:'', vocabLevel:'available', vocabStatus:'all', openModules:new Set(), closedModules:new Set(), placement:null, pendingImport:null, conjVerb:'hablar', conjTime:'presente', _qKey:null, orderDraft:[], matchDraft:[], matchSel:null, matchSelRight:null, typeDraft:'', visualTab:{}, trapAns:{}, trapRevealAll:new Set(), mediaReveal:new Set(), reelSub:'both', reelPlaying:null, reelLine:-1, theoryFocus:false, theoryStep:{}, speakResults:{}, speakListening:null, speakInterim:'', speakAudioUrl:{}, speakRecording:null, speakFilter:null, speakPage:0, mediaFilter:'all'};
+  const ui = {route:{name:'home'}, vocabQuery:'', vocabLevel:'available', vocabStatus:'all', vocabPage:0, openModules:new Set(), closedModules:new Set(), placement:null, pendingImport:null, conjVerb:'hablar', conjTime:'presente', _qKey:null, orderDraft:[], matchDraft:[], matchSel:null, matchSelRight:null, typeDraft:'', visualTab:{}, trapAns:{}, trapRevealAll:new Set(), mediaReveal:new Set(), reelSub:'both', reelPlaying:null, reelLine:-1, theoryFocus:false, theoryStep:{}, speakResults:{}, speakListening:null, speakInterim:'', speakAudioUrl:{}, speakRecording:null, speakFilter:null, speakPage:0, mediaFilter:'all', mediaPage:0};
   let lastInteraction = Date.now(), routeReady = false, saveWarningShown = false;
 
   function mergeStates(localRaw, remoteRaw) {
@@ -465,6 +471,8 @@
       if (target.nodeValue !== source.nodeValue) target.nodeValue = source.nodeValue;
       return;
     }
+    // Native subtree equality skips unchanged decoration while preserving live form values.
+    if (target.isEqualNode(source) && !target.matches('input, select, textarea') && !target.querySelector('input, select, textarea')) return;
     syncAttrs(source, target);
     const tag = target.nodeName;
     if (tag === 'TEXTAREA') {
@@ -521,8 +529,31 @@
     }
   }
   function resetDrafts() { ui._qKey = null; ui.orderDraft = []; ui.matchDraft = []; ui.matchSel = null; ui.matchSelRight = null; ui.typeDraft = ''; }
-  function isDone(id) { return state.completed.includes(id); }
-  function nextIndex() { for (let i = state.startIndex; i < flat.length; i++) if (!isDone(flat[i].lesson.id)) return i; return flat.length; }
+  // Arrays remain the serialized source of truth. Rebuild indexes on replacement or length change.
+  let completedArray, completedCount = -1, completedSet, knownArray, knownCount = -1, knownSet;
+  let nextForSet, nextForStart = -1, nextCached = 0;
+  function completedIndex() {
+    if (completedArray !== state.completed || completedCount !== state.completed.length) {
+      completedArray = state.completed; completedCount = completedArray.length; completedSet = new Set(completedArray);
+    }
+    return completedSet;
+  }
+  function knownIndex() {
+    if (knownArray !== state.known || knownCount !== state.known.length) {
+      knownArray = state.known; knownCount = knownArray.length; knownSet = new Set(knownArray);
+    }
+    return knownSet;
+  }
+  function isDone(id) { return completedIndex().has(id); }
+  function nextIndex() {
+    const done = completedIndex();
+    if (nextForSet !== done || nextForStart !== state.startIndex) {
+      nextForSet = done; nextForStart = state.startIndex;
+      let i = state.startIndex; while (i < flat.length && done.has(flat[i].lesson.id)) i++;
+      nextCached = i;
+    }
+    return nextCached;
+  }
   function isUnlocked(i) { return !!flat[i] && (!!state.settings.freeNav || isDone(flat[i].lesson.id) || i <= state.startIndex || isDone(flat[i - 1]?.lesson.id)); }
   function currentLevel() { return flat[Math.min(nextIndex(), flat.length - 1)].level; }
   function streak() { return state.lastDate === dayString() || state.lastDate === dateAgo(1) ? state.streak : 0; }
@@ -644,7 +675,7 @@
     const currentNumber = levelLessons.findIndex(x => x.lesson.id === f.lesson.id) + 1;
     let title = ci === 0 ? 'Испанский начинается <br>с ¡hola!' : ci === 1 ? 'Познакомимся <br>по-испански?' : esc(f.lesson.title);
     if (finished) title = state.completed.length === flat.length ? 'Маршрут пройден.<br>Продолжай говорить!' : 'Выбранные темы пройдены.<br>Продолжай практику!';
-    const due = dueWords(), available = availableWords(), reviewCount = due.length || (!state.completed.length ? Math.min(available.length, 20) : available.filter(w => !state.known.includes(w.es) && !state.review[w.es]).length);
+    const due = dueWords(), available = availableWords(), reviewCount = due.length || (!state.completed.length ? Math.min(available.length, 20) : available.filter(w => !knownIndex().has(w.es) && !state.review[w.es]).length);
     const moduleLessons = flat.filter(x => x.unit.id === f.unit.id), moduleDone = moduleLessons.filter(x => isDone(x.lesson.id)).length;
     const nextUnit = flat.find(x => x.index > f.index && x.unit.id !== f.unit.id);
     const dailyWord = DAILY_WORDS[Math.floor(Date.now() / DAY) % DAILY_WORDS.length];
@@ -1122,8 +1153,11 @@
     </article>`;
   }
 
+  // Lesson content is static for this app version; progress/results remain separate.
+  const speakingItemsCache = new WeakMap();
   // Keep existing entries and their keys stable, then add unique translated lines from the same lesson.
   function lessonSpeakingItems(f) {
+    if (speakingItemsCache.has(f.lesson)) return speakingItemsCache.get(f.lesson);
     const items = [...(f.lesson.speaking || [])], seen = new Set(items.map(s => s.es.trim().toLocaleLowerCase('es')));
     const add = (s, context) => {
       if (!s || typeof s.es !== 'string' || !s.es.trim() || typeof s.ru !== 'string' || !s.ru.trim() || s.es.length > 180) return;
@@ -1132,6 +1166,7 @@
     };
     (f.lesson.dialogue || []).forEach(d => add(d, 'Реплика из диалога'));
     (f.lesson.rules || []).forEach(r => (r.ex || []).forEach(e => add(e, 'Пример из теории')));
+    speakingItemsCache.set(f.lesson, items);
     return items;
   }
   function lessonSpeakHTML(f) {
@@ -1141,7 +1176,7 @@
   }
 
   function wordCard(w) {
-    const known = state.known.includes(w.es);
+    const known = knownIndex().has(w.es);
     return `<article class="word-card" data-word-card="${w.index}"><div class="word-card-top"><span class="neutral-badge">${w.level}</span><div class="word-card-icons"><button class="icon-button" data-action="pronounce-modal" data-text="${esc(w.es.split('/')[0].replace(/\([^)]*\)/g, '').trim())}" data-ru="${esc(w.ru || w.en)}" title="Проверить произношение" aria-label="Произнести: ${esc(w.es)}">${icon('mic', 14)}</button><button class="icon-button" data-action="speak" data-text="${esc(w.es)}" aria-label="Послушать: ${esc(w.es)}">${icon('volume', 15)}</button></div></div><h3 lang="es">${esc(w.es)}</h3><p class="word-en">${tr(w.ru || w.en, w.en)}</p><p class="word-ex" lang="es">${esc(w.ex || '')}</p>${w.ex ? `<div class="word-ex-row">${speakBtn(w.ex, 'Послушать пример')}</div>` : ''}<button class="known-btn ${known ? 'is-known' : ''}" data-action="toggle-known" data-word="${w.index}" aria-pressed="${known}">${icon(known ? 'checkCircle' : 'check', 14)}${known ? 'Уже знаю' : 'Отметить как знакомое'}</button></article>`;
   }
   function lessonWordsHTML(f) { return `<div class="lesson-objective">${icon('headphones', 22)}<div><strong>СЛУШАЙ, ПОВТОРЯЙ, ЗАПОМИНАЙ</strong><p>Отметь знакомые слова, а новые произнеси вслух (иконка микрофона проверит произношение). Отметки не сбрасывают упражнения.</p></div></div><div class="vocab-grid lesson-vocab-grid">${f.lesson.vocab.map(v => wordCard({...wordMap.get(v.es), ...v, level:f.level})).join('')}</div>`; }
@@ -1224,7 +1259,7 @@
   function toggleKnown(index) {
     const w = words[index];
     if (!w) return;
-    const known = state.known.includes(w.es);
+    const known = knownIndex().has(w.es);
     if (known) {
       state.known = state.known.filter(v => v !== w.es);
       state.review[w.es] = {due: Date.now(), interval: 0, times: state.review[w.es]?.times || 0};
@@ -1238,26 +1273,40 @@
     if (ui.route.name === 'vocab') renderWordList();
     else render({preserveScroll: true});
   }
+  const wordSearchKeys = new WeakMap();
+  const foldSearch = value => value.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   function filteredWords() {
-    const q = ui.vocabQuery.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    const q = foldSearch(ui.vocabQuery).trim(), known = knownIndex(), now = Date.now();
     const base = ui.vocabLevel === 'available' ? availableWords() : ui.vocabLevel === 'all' ? words : words.filter(w => w.level === ui.vocabLevel);
     return base.filter(w => {
-      if (ui.vocabStatus === 'known' && !state.known.includes(w.es)) return false;
-      if (ui.vocabStatus === 'new' && state.known.includes(w.es)) return false;
-      if (ui.vocabStatus === 'due' && (!state.review[w.es] || state.review[w.es].due > Date.now())) return false;
-      if (q && !`${w.es} ${w.en} ${w.ru || ''}`.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)) return false;
+      if (ui.vocabStatus === 'known' && !known.has(w.es)) return false;
+      if (ui.vocabStatus === 'new' && known.has(w.es)) return false;
+      if (ui.vocabStatus === 'due' && (!state.review[w.es] || state.review[w.es].due > now)) return false;
+      if (q) {
+        if (!wordSearchKeys.has(w)) wordSearchKeys.set(w, foldSearch(`${w.es} ${w.en} ${w.ru || ''}`));
+        if (!wordSearchKeys.get(w).includes(q)) return false;
+      }
       return true;
     });
   }
   function renderVocab() {
-    $('#page').innerHTML = `${pageHeading('Слова становятся твоими.', 'Слушай, узнавай в примерах и возвращайся к ним вовремя.', `<div class="heading-actions"><button class="btn btn-primary" data-action="review" data-filtered="true">${icon('cards', 16)}Повторить карточки</button></div>`)}<div class="toolbar"><label class="search-field">${icon('search', 17)}<input type="search" data-filter="query" placeholder="Найти слово или перевод…" value="${esc(ui.vocabQuery)}" aria-label="Найти слово или перевод"></label><select class="filter-select" data-filter="level" aria-label="Уровень словаря"><option value="available" ${ui.vocabLevel === 'available' ? 'selected' : ''}>Доступные мне</option><option value="all" ${ui.vocabLevel === 'all' ? 'selected' : ''}>Все уровни</option>${DATA.levels.map(l => `<option value="${l.code}" ${ui.vocabLevel === l.code ? 'selected' : ''}>${l.code} · ${LEVEL_NAMES[l.code]}</option>`).join('')}</select><select class="filter-select" data-filter="status" aria-label="Статус изучения"><option value="all" ${ui.vocabStatus === 'all' ? 'selected' : ''}>Все слова</option><option value="new" ${ui.vocabStatus === 'new' ? 'selected' : ''}>Новые</option><option value="known" ${ui.vocabStatus === 'known' ? 'selected' : ''}>Уже знаю</option><option value="due" ${ui.vocabStatus === 'due' ? 'selected' : ''}>Пора повторить</option></select></div><div class="list-meta" id="vocab-meta"></div><div class="vocab-grid" id="vocab-list"></div>`;
+    $('#page').innerHTML = `${pageHeading('Слова становятся твоими.', 'Слушай, узнавай в примерах и возвращайся к ним вовремя.', `<div class="heading-actions"><button class="btn btn-primary" data-action="review" data-filtered="true">${icon('cards', 16)}Повторить карточки</button></div>`)}<div class="toolbar"><label class="search-field">${icon('search', 17)}<input type="search" data-filter="query" placeholder="Найти слово или перевод…" value="${esc(ui.vocabQuery)}" aria-label="Найти слово или перевод"></label><select class="filter-select" data-filter="level" aria-label="Уровень словаря"><option value="available" ${ui.vocabLevel === 'available' ? 'selected' : ''}>Доступные мне</option><option value="all" ${ui.vocabLevel === 'all' ? 'selected' : ''}>Все уровни</option>${DATA.levels.map(l => `<option value="${l.code}" ${ui.vocabLevel === l.code ? 'selected' : ''}>${l.code} · ${LEVEL_NAMES[l.code]}</option>`).join('')}</select><select class="filter-select" data-filter="status" aria-label="Статус изучения"><option value="all" ${ui.vocabStatus === 'all' ? 'selected' : ''}>Все слова</option><option value="new" ${ui.vocabStatus === 'new' ? 'selected' : ''}>Новые</option><option value="known" ${ui.vocabStatus === 'known' ? 'selected' : ''}>Уже знаю</option><option value="due" ${ui.vocabStatus === 'due' ? 'selected' : ''}>Пора повторить</option></select></div><div class="list-meta" id="vocab-meta" aria-live="polite" tabindex="-1"></div><div id="vocab-pages-top"></div><div class="vocab-grid" id="vocab-list"></div><div id="vocab-pages"></div>`;
     renderWordList();
+  }
+  const VOCAB_PAGE_SIZE = 48, MEDIA_PAGE_SIZE = 12;
+  function pageControls(action, page, pages) {
+    if (pages <= 1) return '';
+    return `<nav class="catalog-pagination" aria-label="Страницы каталога"><button type="button" class="btn btn-secondary btn-small" data-action="${action}" data-dir="-1" ${page === 0 ? 'disabled' : ''}>${icon('left', 14)} Назад</button><span>Страница ${page + 1} из ${pages}</span><button type="button" class="btn btn-primary btn-small" data-action="${action}" data-dir="1" ${page >= pages - 1 ? 'disabled' : ''}>Дальше ${icon('right', 14)}</button></nav>`;
   }
   function renderWordList() {
     const list = filteredWords();
     if (!$('#vocab-list')) return;
-    $('#vocab-meta').innerHTML = `<span>${list.length} ${plural(list.length, 'слово', 'слова', 'слов')} ${ui.vocabLevel === 'available' ? 'из открытых уроков' : 'в этой подборке'}</span><span>${icon('checkCircle', 14)}Знакомо: ${state.known.length}</span>`;
-    $('#vocab-list').innerHTML = list.map(wordCard).join('') || `<div class="empty-state">${icon('search', 34)}<h2>Пока ничего не нашлось</h2><p>Попробуй другой запрос или убери фильтры.</p><button class="btn btn-secondary" data-action="clear-filters">Сбросить фильтры</button></div>`;
+    const pages = Math.max(1, Math.ceil(list.length / VOCAB_PAGE_SIZE));
+    ui.vocabPage = Math.max(0, Math.min(ui.vocabPage, pages - 1));
+    const start = ui.vocabPage * VOCAB_PAGE_SIZE, shown = list.slice(start, start + VOCAB_PAGE_SIZE);
+    $('#vocab-meta').innerHTML = `<span>${list.length} ${plural(list.length, 'слово', 'слова', 'слов')} ${ui.vocabLevel === 'available' ? 'из открытых уроков' : 'в этой подборке'}${list.length > VOCAB_PAGE_SIZE ? ` · показаны ${start + 1}–${start + shown.length}` : ''}</span><span>${icon('checkCircle', 14)}Знакомо: ${state.known.length}</span>`;
+    $('#vocab-list').innerHTML = shown.map(wordCard).join('') || `<div class="empty-state">${icon('search', 34)}<h2>Пока ничего не нашлось</h2><p>Попробуй другой запрос или убери фильтры.</p><button class="btn btn-secondary" data-action="clear-filters">Сбросить фильтры</button></div>`;
+    $('#vocab-pages-top').innerHTML = $('#vocab-pages').innerHTML = pageControls('vocab-page', ui.vocabPage, pages);
     const b = $('[data-action="review"][data-filtered]');
     if (b) b.disabled = !list.length;
   }
@@ -1265,7 +1314,7 @@
   function startReview(filtered = false, restart = false) {
     if (!restart && state.reviewSession && state.reviewSession.index < state.reviewSession.deck.length && !filtered) { navigate('review'); return; }
     let source = filtered ? filteredWords() : dueWords();
-    if (!source.length && !filtered) source = availableWords().filter(w => !state.known.includes(w.es) && !state.review[w.es]);
+    if (!source.length && !filtered) source = availableWords().filter(w => !knownIndex().has(w.es) && !state.review[w.es]);
     if (!source.length && !filtered) source = availableWords();
     if (!source.length) { toast('В этой подборке пока нет слов. Измени фильтры.'); return; }
     const deck = shuffle(source).slice(0, 20).map(w => w.es);
@@ -1294,7 +1343,7 @@
       s.good++;
       const interval = old.interval < 1 ? 1 : old.interval < 3 ? 3 : old.interval < 7 ? 7 : old.interval < 14 ? 14 : 30;
       state.review[es] = {interval, due: Date.now() + interval * DAY, times: old.times + 1};
-      if (!state.known.includes(es)) state.known.push(es);
+      if (!knownIndex().has(es)) state.known.push(es);
       if (!state.wordRewards.includes(es)) { state.wordRewards.push(es); state.xp += 2; }
     } else {
       s.again++;
@@ -1366,10 +1415,25 @@
       why_ru: `${PRONOUNS[item.pi]} ${correct} — форма времени ${TIMES[item.time]} глагола ${item.verb}. Обращай внимание на ударения.`
     };
   }
+  const speakRowsCache = new WeakMap(), speakPools = new Map();
+  let speakProgressSet, speakProgressStart = -1, speakProgressPool;
+  function speakRows(f) {
+    if (!speakRowsCache.has(f.lesson)) speakRowsCache.set(f.lesson, lessonSpeakingItems(f).map((s, idx) => ({...s, lid:f.lesson.id, level:f.level, lessonTitle:f.lesson.title, key:`prac:${f.lesson.id}:${idx}`})));
+    return speakRowsCache.get(f.lesson);
+  }
   function speakPracticePool() {
     const filter = ui.speakFilter || currentLevel();
-    const src = flat.filter(f => filter === 'all' || (filter === 'progress' ? (isDone(f.lesson.id) || f.index <= nextIndex()) : f.level === filter));
-    return src.flatMap(f => lessonSpeakingItems(f).map((s, idx) => ({...s, lid:f.lesson.id, level:f.level, lessonTitle:f.lesson.title, key:`prac:${f.lesson.id}:${idx}`})));
+    if (filter === 'progress') {
+      const done = completedIndex(), start = state.startIndex;
+      if (speakProgressSet !== done || speakProgressStart !== start) {
+        const next = nextIndex();
+        speakProgressSet = done; speakProgressStart = start;
+        speakProgressPool = flat.filter(f => done.has(f.lesson.id) || f.index <= next).flatMap(speakRows);
+      }
+      return speakProgressPool;
+    }
+    if (!speakPools.has(filter)) speakPools.set(filter, flat.filter(f => filter === 'all' || f.level === filter).flatMap(speakRows));
+    return speakPools.get(filter);
   }
   function renderSpeakPracticePage() {
     const filter = ui.speakFilter || currentLevel(), pool = speakPracticePool(), size = 6;
@@ -1424,18 +1488,22 @@
   function renderMediaHubPage() {
     const flt = ui.mediaFilter || 'unlocked';
     const list = flat.filter(f => flt === 'unlocked' ? (isUnlocked(f.index) || f.index <= nextIndex()) : flt === 'all' ? true : f.level === flt);
+    const pages = Math.max(1, Math.ceil(list.length / MEDIA_PAGE_SIZE));
+    ui.mediaPage = Math.max(0, Math.min(ui.mediaPage, pages - 1));
+    const start = ui.mediaPage * MEDIA_PAGE_SIZE, shown = list.slice(start, start + MEDIA_PAGE_SIZE);
     $('#page').innerHTML = `<a class="back-link" href="#/practice">${icon('left', 14)}К практике</a>
     ${pageHeading('Живой испанский: песни, мемы и сценки', 'Музыка, учебные фразы, юмор и мини-диалоги в понятном контексте.', `<a class="btn btn-primary btn-small" href="#/practice/shakira">${icon('music', 14)}Подборка Shakira ${icon('right', 14)}</a>`)}
     <div class="media-filter-bar" role="tablist">
       ${[['unlocked', 'Уже по силам мне'], ['all', `Все ${flat.length} уроков`], ...DATA.levels.map(l => [l.code, l.code])].map(([v, lbl]) => `<button type="button" class="visual-tab ${flt === v ? 'active' : ''}" data-action="set-media-filter" data-value="${v}">${esc(lbl)}</button>`).join('')}
     </div>
-    <div class="media-hub-stack">${list.map(f => `<section class="media-hub-lesson">
+    <div class="list-meta" aria-live="polite"><span>Материалы ${list.length ? start + 1 : 0}–${start + shown.length} из ${list.length}</span></div>${pageControls('media-page', ui.mediaPage, pages)}
+    <div class="media-hub-stack">${shown.map(f => `<section class="media-hub-lesson">
       <div class="media-hub-lesson-head">
         <div><span class="small-badge">${f.level}</span> <strong>${esc(f.lesson.title)}</strong></div>
         <button type="button" class="btn btn-secondary btn-small" data-action="open-lesson" data-id="${f.lesson.id}">К уроку ${icon('right', 13)}</button>
       </div>
       ${mediaUnlockHTML(f, true)}
-    </section>`).join('')}</div>`;
+    </section>`).join('')}</div>${pageControls('media-page', ui.mediaPage, pages)}`;
   }
 
   function renderPractice(mode) {
@@ -2012,7 +2080,7 @@ function doPost(e){var lock=LockService.getScriptLock();lock.waitLock(15000);try
       case 'lesson-next-question': nextLessonQuestion(b.dataset.id, Number(b.dataset.q)); focusQuestion(); break;
       case 'retry-lesson': retryLesson(b.dataset.id); focusQuestion(); break;
       case 'toggle-known': toggleKnown(Number(b.dataset.word)); $(`[data-word-card="${b.dataset.word}"] .known-btn`)?.focus({preventScroll: true}); break;
-      case 'clear-filters': ui.vocabQuery = ''; ui.vocabLevel = 'all'; ui.vocabStatus = 'all'; render({preserveScroll: true}); break;
+      case 'clear-filters': ui.vocabQuery = ''; ui.vocabLevel = 'all'; ui.vocabStatus = 'all'; ui.vocabPage = 0; render({preserveScroll: true}); break;
       case 'review': startReview(b.dataset.filtered === 'true', b.dataset.restart === 'true'); break;
       case 'flip-card': if (state.reviewSession && state.reviewSession.index < state.reviewSession.deck.length) { state.reviewSession.flipped = !state.reviewSession.flipped; save(); render({preserveScroll: true}); } break;
       case 'rate-card': rateCard(b.dataset.rating, Number(b.dataset.index)); break;
@@ -2285,7 +2353,9 @@ function doPost(e){var lock=LockService.getScriptLock();lock.waitLock(15000);try
         break;
       case 'speak-page':
         stopPronunciationCheck(); ui.speakPage += Number(b.dataset.dir) || 0; render(); window.scrollTo(0, 0); break;
-      case 'set-media-filter': ui.mediaFilter = b.dataset.value || 'unlocked'; render({preserveScroll: true}); break;
+      case 'vocab-page': ui.vocabPage += Number(b.dataset.dir) || 0; renderWordList(); $('#vocab-meta')?.scrollIntoView({block:'start'}); $('#vocab-meta')?.focus({preventScroll:true}); break;
+      case 'media-page': ui.mediaPage += Number(b.dataset.dir) || 0; render(); window.scrollTo(0, 0); $('#page h1')?.setAttribute('tabindex', '-1'); $('#page h1')?.focus({preventScroll:true}); break;
+      case 'set-media-filter': ui.mediaFilter = b.dataset.value || 'unlocked'; ui.mediaPage = 0; render({preserveScroll: true}); break;
       case 'menu': document.body.classList.toggle('menu-open'); b.setAttribute('aria-expanded', String(document.body.classList.contains('menu-open'))); break;
       case 'close-menu': closeMenu(); break;
     }
@@ -2299,15 +2369,15 @@ function doPost(e){var lock=LockService.getScriptLock();lock.waitLock(15000);try
   });
   document.addEventListener('input', event => {
     const el = event.target;
-    if (el.matches('[data-filter="query"]')) { ui.vocabQuery = el.value; renderWordList(); }
+    if (el.matches('[data-filter="query"]')) { ui.vocabQuery = el.value; ui.vocabPage = 0; renderWordList(); }
     if (el.matches('[data-type-input]')) ui.typeDraft = el.value;
     if (el.matches('[data-note]') && byId[el.dataset.note]) { state.notes[el.dataset.note] = el.value.slice(0, 10000); save(); }
     if (el.id === 'reset-input') $('#reset-button').disabled = el.value.trim().toUpperCase() !== 'СБРОСИТЬ';
   });
   document.addEventListener('change', event => {
     const el = event.target;
-    if (el.matches('[data-filter="level"]')) { ui.vocabLevel = el.value; renderWordList(); }
-    if (el.matches('[data-filter="status"]')) { ui.vocabStatus = el.value; renderWordList(); }
+    if (el.matches('[data-filter="level"]')) { ui.vocabLevel = el.value; ui.vocabPage = 0; renderWordList(); }
+    if (el.matches('[data-filter="status"]')) { ui.vocabStatus = el.value; ui.vocabPage = 0; renderWordList(); }
     if (el.matches('[data-conj="verb"]') && VERBS[el.value]) ui.conjVerb = el.value;
     if (el.matches('[data-conj="time"]') && TIMES[el.value]) ui.conjTime = el.value;
     if (el.matches('[data-setting="voice"]') && ['es-ES', 'es-MX'].includes(el.value)) { state.settings.voice = el.value; save(); }
