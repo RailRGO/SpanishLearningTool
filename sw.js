@@ -1,10 +1,10 @@
-const CACHE_NAME = 'ruta-pwa-v12';
+const CACHE_NAME = 'ruta-pwa-v15';
 const PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=20261206v12',
-  './assets/course-data.js?v=20261206v12',
-  './app.js?v=20261206v12',
+  './styles.css?v=20261206v15',
+  './assets/course-data.js?v=20261206v15',
+  './app.js?v=20261206v15',
   './manifest.webmanifest',
   './assets/favicon.svg',
   './assets/hola-illustration.svg',
@@ -33,16 +33,17 @@ self.addEventListener('fetch', event => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
-  // Network-first so updates to lessons/UI show immediately, falling back to cache offline
-  event.respondWith(
-    fetch(req)
-      .then(res => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then(c => c.put(req, copy)).catch(() => {});
-        }
-        return res;
-      })
-      .catch(() => caches.match(req, {ignoreSearch: true}).then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
-  );
+  // Only the exact versioned bundle is cache-first. HTML and the service worker
+  // stay network-first, so a new release can publish new asset URLs immediately.
+  const cacheFirst = PRECACHE.slice(2, 5).some(p => new URL(p, self.location.href).href === url.href);
+  const fromNetwork = () => fetch(req)
+    .then(res => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE_NAME).then(c => c.put(req, copy)).catch(() => {});
+      }
+      return res;
+    })
+    .catch(() => caches.match(req, {ignoreSearch: true}).then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
+  event.respondWith(cacheFirst ? caches.match(req).then(hit => hit || fromNetwork()) : fromNetwork());
 });

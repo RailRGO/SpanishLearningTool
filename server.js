@@ -11,6 +11,9 @@ const https = require('node:https');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
+const {promisify} = require('node:util');
+const gzip = promisify(zlib.gzip);
 
 const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -38,6 +41,32 @@ const MIME = {
   '.ttf': 'font/ttf',
   '.ico': 'image/x-icon'
 };
+
+
+// Cache only explicitly public, immutable file contents in memory. A stat signature
+// invalidates the cache after a rebuild; progress and API responses never enter it.
+const assetCache = new Map();
+const versionedAssets = new Set(['/styles.css', '/app.js', '/assets/course-data.js']);
+async function loadAsset(file) {
+  const stat = await fs.promises.stat(file);
+  if (!stat.isFile()) throw new Error('Not a file');
+  const signature = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+  const existing = assetCache.get(file);
+  if (existing?.signature === signature) return existing.promise;
+  const entry = {signature};
+  entry.promise = fs.promises.readFile(file).then(data => ({data, etag:'W/"' + crypto.createHash('sha256').update(data).digest('base64url') + '"', compressed:null}));
+  assetCache.set(file, entry);
+  try { return await entry.promise; }
+  catch (err) { if (assetCache.get(file) === entry) assetCache.delete(file); throw err; }
+}
+function acceptsGzip(header) {
+  return String(header || '').split(',').some(part => {
+    const [coding, ...params] = part.trim().toLowerCase().split(';');
+    if (coding.trim() !== 'gzip') return false;
+    const q = params.map(p => p.trim()).find(p => p.startsWith('q='));
+    return !q || Number(q.slice(2)) > 0;
+  });
+}
 
 function ensureDb() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -204,20 +233,30 @@ const server = http.createServer((req, res) => {
   }
   const safePath = path.join(ROOT, rel);
 
-  fs.readFile(safePath, (err, data) => {
-    if (err) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      return res.end('Not found');
-    }
-    res.writeHead(200, {
+  const query = new URLSearchParams((req.url || '').split('?').slice(1).join('?'));
+  const versioned = versionedAssets.has(rel) && /^\d{8}v\d+$/.test(query.get('v') || '');
+  const compressible = /\.(?:html|js|css|json|webmanifest|svg|ttf)$/.test(safePath);
+  loadAsset(safePath).then(async asset => {
+    const headers = {
       'Content-Type': MIME[path.extname(safePath)] || 'application/octet-stream',
-      'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-      'Pragma': 'no-cache',
-      'Expires': '0',
-      'Permissions-Policy': 'microphone=*'
-    });
-    res.end(data);
-  });
+      'Cache-Control': versioned ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'ETag': asset.etag,
+      'Permissions-Policy': 'microphone=*',
+      'Vary': 'Accept-Encoding'
+    };
+    const matches = String(req.headers['if-none-match'] || '').split(',').map(x => x.trim());
+    if (matches.includes(asset.etag) || matches.includes('*')) { res.writeHead(304, headers); return res.end(); }
+    let data = asset.data;
+    if (compressible && data.length >= 1024 && acceptsGzip(req.headers['accept-encoding'])) {
+      // The same promise serves concurrent requests; no compression happens on the event loop.
+      if (!asset.compressed) asset.compressed = gzip(asset.data).catch(err => { asset.compressed = null; throw err; });
+      try { data = await asset.compressed; headers['Content-Encoding'] = 'gzip'; }
+      catch (err) { console.error('Asset compression failed:', err.message); }
+    }
+    headers['Content-Length'] = data.length;
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : data);
+  }).catch(() => { res.writeHead(404, {'Content-Type':'text/plain; charset=utf-8'}); res.end('Not found'); });
 });
 
 server.listen(PORT, HOST, () => {

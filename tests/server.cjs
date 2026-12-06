@@ -1,13 +1,22 @@
 'use strict';
 // HTTP regression tests use synthetic progress in an isolated temporary directory.
-const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http'),{spawn}=require('node:child_process');
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http'),{spawn}=require('node:child_process'),zlib=require('node:zlib');
 const root=path.resolve(__dirname,'..'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'ruta-sync-test-'));
 const server=spawn(process.execPath,['server.js'],{cwd:root,env:{...process.env,HOST:'127.0.0.1',PORT:'0',DATA_DIR:dir,TELEGRAM_BOT_TOKEN:'',PUBLIC_APP_URL:'',SYNC_MASTER_TOKEN:''},stdio:['ignore','pipe','pipe']});
 let stderr='';server.stderr.on('data',x=>stderr+=x);
 const ready=new Promise((resolve,reject)=>{let text='';server.stdout.on('data',b=>{text+=b;const m=text.match(/listening on http:\/\/127\.0\.0\.1:(\d+)/);if(m)resolve(+m[1]);});server.on('error',reject);server.on('exit',code=>reject(new Error('Server exited before readiness: '+code+' '+stderr)));setTimeout(()=>reject(new Error('Server startup timeout')),10000).unref();});
-function request(port,url,body,method){return new Promise((resolve,reject)=>{const json=body===undefined?null:JSON.stringify(body);const req=http.request({host:'127.0.0.1',port,path:url,method:method||(json?'POST':'GET'),headers:json?{'content-type':'application/json','content-length':Buffer.byteLength(json)}:{}},res=>{let text='';res.on('data',x=>text+=x);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,text,json:()=>JSON.parse(text)}));});req.on('error',reject);req.end(json);});}
+function request(port,url,body,method,headers={}){return new Promise((resolve,reject)=>{const json=body===undefined?null:JSON.stringify(body);const req=http.request({host:'127.0.0.1',port,path:url,method:method||(json?'POST':'GET'),headers:{...(json?{'content-type':'application/json','content-length':Buffer.byteLength(json)}:{}),...headers}},res=>{const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>{const buffer=Buffer.concat(chunks),text=buffer.toString('utf8');resolve({status:res.statusCode,headers:res.headers,buffer,text,json:()=>JSON.parse(text)});});});req.on('error',reject);req.end(json);});}
 (async()=>{const port=await ready;
  for(const url of ['/','/index.html','/styles.css','/app.js','/assets/course-data.js','/spanish-app/index.html','/sw.js'])assert.equal((await request(port,url)).status,200,url);
+ const raw=await request(port,'/assets/course-data.js?v=20261206v15');
+ assert.equal(raw.status,200);assert.match(raw.headers['cache-control'],/immutable/);assert.match(raw.headers.vary,/Accept-Encoding/i);
+ const zipped=await request(port,'/assets/course-data.js?v=20261206v15',undefined,'GET',{'accept-encoding':'gzip'});
+ assert.equal(zipped.headers['content-encoding'],'gzip');assert(zipped.buffer.length < raw.buffer.length / 2);assert.deepEqual(zlib.gunzipSync(zipped.buffer),raw.buffer);
+ const noGzip=await request(port,'/assets/course-data.js',undefined,'GET',{'accept-encoding':'gzip;q=0'});assert.equal(noGzip.headers['content-encoding'],undefined);assert.match(noGzip.headers['cache-control'],/no-cache/);
+ const notModified=await request(port,'/assets/course-data.js?v=20261206v15',undefined,'GET',{'if-none-match':zipped.headers.etag,'accept-encoding':'gzip'});assert.equal(notModified.status,304);assert.equal(notModified.buffer.length,0);
+ const head=await request(port,'/assets/course-data.js?v=20261206v15',undefined,'HEAD',{'accept-encoding':'gzip'});assert.equal(head.status,200);assert.equal(head.headers['content-encoding'],'gzip');assert.equal(+head.headers['content-length'],zipped.buffer.length);assert.equal(head.buffer.length,0);
+ assert.match((await request(port,'/index.html')).headers['cache-control'],/no-cache/);assert.match((await request(port,'/sw.js')).headers['cache-control'],/no-cache/);
+ assert.match((await request(port,'/api/sync')).headers['cache-control'],/no-store/);
  for(const url of ['/.git/HEAD','/.env','/.data/users.json','/server.js','/tests/audit-data.cjs','/%2e%2e%2fserver.js'])assert.equal((await request(port,url)).status,404,url);
  assert.equal((await request(port,'/%ZZ')).status,400);assert.equal((await request(port,'/healthz')).status,200,'server survives malformed URI');
  const cors=await request(port,'/api/sync',undefined,'OPTIONS');assert.equal(cors.status,200);assert.equal(cors.headers['access-control-allow-origin'],'*');
@@ -21,5 +30,5 @@ function request(port,url,body,method){return new Promise((resolve,reject)=>{con
  r=await request(port,'/api/sync',{action:'pull',user:'__proto__',token:'synthetic-password'});assert.deepEqual(r.json().state,state,'special username');
  fs.writeFileSync(path.join(dir,'users.json'),'{broken');
  r=await request(port,'/api/sync',{action:'push',user:'test_user',token:'synthetic-password',state});assert.equal(r.status,500);assert.equal(fs.readFileSync(path.join(dir,'users.json'),'utf8'),'{broken','corrupted data must not be overwritten');
- console.log('PASS: public files, malformed paths, private-file blocking, sync authentication and safe corrupt-store failure');
+ console.log('PASS: public files, malformed paths, private-file blocking, compression, cache validation, sync authentication and safe corrupt-store failure');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{server.kill();fs.rmSync(dir,{recursive:true,force:true});});
