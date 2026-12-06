@@ -1,22 +1,99 @@
 <svg width="360" height="310" viewBox="0 0 360 310" fill="none" xmlns="http://www.w3.org/2000/svg">
-<defs><pattern id="grain" x="0" y="0" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".55" fill="#355849" fill-opacity=".08"/><circle cx="4" cy="4" r=".5" fill="#355849" fill-opacity=".06"/></pattern><clipPath id="arch"><path d="M108 263V130a78 78 0 0 1 156 0v133H108Z"/></clipPath></defs>
-<ellipse cx="190" cy="284" rx="151" ry="15" fill="#CBD9C6" fill-opacity=".55"/>
-<circle cx="274" cy="67" r="35" fill="#E9AF65"/>
-<path d="m275 19 1-8m34 22 6-6m8 42 9 1M241 30l-5-7" stroke="#D6A05D" stroke-width="2" stroke-linecap="round"/>
-<path d="M88 263V125a96 96 0 0 1 192 0v138H88Z" fill="#DA987D"/>
-<path d="M99 263V129a85 85 0 0 1 170 0v134H99Z" stroke="#EAB194" stroke-width="2"/>
-<path d="M108 263V130a78 78 0 0 1 156 0v133H108Z" fill="#EAD6B6"/>
-<g clip-path="url(#arch)"><path d="M108 185c24-12 40-5 57 7 22 15 37 16 99-6v77H108v-78Z" fill="#B5C1A2"/><path d="M98 229c37-23 58-17 90-1 23 12 43 6 84-13v48H98v-34Z" fill="#92A88B"/><path d="M174 192c-14 22-16 33 8 45 14 7 17 18 12 33h40c-1-23-11-36-32-42-19-6-28-19-28-36Z" fill="#EFE1C5"/><path d="M234 151v66m0-38c-17-4-20-13-18-24 16 2 20 12 18 24Zm0 16c14-6 18-16 14-24-13 4-17 14-14 24Z" stroke="#7C9778" stroke-width="3" stroke-linecap="round"/>
-<path d="M108 263V130a78 78 0 0 1 156 0v133H108Z" fill="url(#grain)"/>
-</g>
-<path d="M78 263h212v8H78z" fill="#B97D66"/><path d="M66 271h235v8H66z" fill="#C98B70"/>
-<path d="M31 226c18-8 41-6 54 0l-8 51c-1 13-37 13-39 0l-7-51Z" fill="#D3A363"/>
-<ellipse cx="58" cy="226" rx="27" ry="8" fill="#B78B51"/>
-<path d="M59 230c2-35-3-66-16-93m17 74c10-28 16-40 30-51" stroke="#385C47" stroke-width="3" stroke-linecap="round"/>
-<path d="M48 159c-20 0-30-14-31-30 22-1 32 11 31 30Zm7 26c-22 1-36-11-39-29 25-1 37 10 39 29Zm5 19c-1-22 11-35 31-38-1 21-10 33-31 38Zm-4-33c-4-22 6-40 23-47 6 21-3 38-23 47Zm4 54c-21 0-31-10-36-25 20-3 34 7 36 25Z" fill="#55775A"/>
-<path d="M292 249h39l-5 29c-1 10-27 10-29 0l-5-29Z" fill="#E1B77D"/><ellipse cx="311" cy="249" rx="20" ry="5" fill="#B98F59"/><path d="M311 250v-61m0 38c-16 1-24-9-22-24 15 0 23 8 22 24Zm1-17c12-3 18-12 16-24-14 1-19 11-16 24Z" stroke="#42674F" stroke-width="3" fill="#648362" stroke-linejoin="round"/>
-<g transform="rotate(-8 111 101)"><rect x="21" y="56" width="146" height="82" rx="17" fill="#FFFCF3"/><path d="m124 134 7 19 12-21" fill="#FFFCF3"/><rect x="21.7" y="56.7" width="144.6" height="80.6" rx="16.3" stroke="#E4E5D5" stroke-width="1.4"/><text x="94" y="111" font-family="Georgia,serif" font-style="italic" font-size="44" fill="#274C3B" text-anchor="middle">¡Hola!</text></g>
-<g transform="rotate(12 290 148)"><rect x="259" y="125" width="65" height="49" rx="11" fill="#FCFAF1"/><path d="m278 148 9 8 17-18" stroke="#58775A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g>
-<path d="m301 112 2-7 2 7 7 2-7 2-2 7-2-7-7-2 7-2Zm-252-65 2-7 2 7 7 2-7 2-2 7-2-7-7-2 7-2Z" fill="#879C7A"/>
-<circle cx="45" cy="258" r="1" fill="#DABA86"/><path d="m130 281 18 1m90-2 15 2" stroke="#B7C5AC" stroke-width="2" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="archOuter" x1="90" y1="30" x2="280" y2="275" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.88"/>
+      <stop offset="50%" stop-color="#E0E7FF" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#BAE6FD" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="archSky" x1="120" y1="45" x2="250" y2="265" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DDD6FE" stop-opacity="0.85"/>
+      <stop offset="52%" stop-color="#BAE6FD" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#A7F3D0" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="hillBack" x1="110" y1="165" x2="265" y2="265" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="hillFront" x1="100" y1="205" x2="270" y2="270" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.68"/>
+      <stop offset="55%" stop-color="#0EA5E9" stop-opacity="0.66"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.68"/>
+    </linearGradient>
+    <linearGradient id="sunGlow" x1="245" y1="32" x2="305" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <linearGradient id="glassCard" x1="20" y1="50" x2="170" y2="145" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#EEF2FF" stop-opacity="0.82"/>
+    </linearGradient>
+    <linearGradient id="holaInk" x1="40" y1="78" x2="148" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4338CA"/>
+      <stop offset="55%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+    <linearGradient id="leafGrad" x1="20" y1="110" x2="85" y2="235" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+    <filter id="softDrop" x="-15%" y="-15%" width="135%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#312E81" flood-opacity="0.14"/>
+    </filter>
+    <clipPath id="archClip">
+      <path d="M110 264V130a76 76 0 0 1 152 0v134H110Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Soft ambient glass shadow on floor -->
+  <ellipse cx="190" cy="283" rx="146" ry="14" fill="#6366F1" fill-opacity="0.12"/>
+
+  <!-- Warm Spanish Sun Orb -->
+  <circle cx="278" cy="68" r="46" fill="#FDE68A" fill-opacity="0.32"/>
+  <circle cx="278" cy="68" r="32" fill="url(#sunGlow)"/>
+  <path d="M278 21v-8m33 21 6-6m9 39h8M244 33l-6-6" stroke="#F59E0B" stroke-width="2.4" stroke-linecap="round" stroke-opacity="0.7"/>
+
+  <!-- Outer Liquid Glass Archway -->
+  <g filter="url(#softDrop)">
+    <path d="M90 264V126a96 96 0 0 1 192 0v138H90Z" fill="url(#archOuter)" stroke="#FFFFFF" stroke-width="2"/>
+  </g>
+  <path d="M100 264V128a86 86 0 0 1 172 0v136H100Z" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="1.5"/>
+
+  <!-- Inner Portal Landscape -->
+  <g clip-path="url(#archClip)">
+    <rect x="108" y="48" width="156" height="218" fill="url(#archSky)"/>
+    <!-- Diagonal glass light sheen -->
+    <path d="M105 90 235 45l32 55-162 62V90Z" fill="#FFFFFF" fill-opacity="0.35"/>
+    <circle cx="218" cy="108" r="22" fill="#FFFFFF" fill-opacity="0.55"/>
+    <path d="M108 184c26-14 44-6 62 7 22 15 39 15 96-8v83H108v-82Z" fill="url(#hillBack)"/>
+    <path d="M100 226c38-24 60-17 92-1 23 12 43 6 82-13v54H100v-40Z" fill="url(#hillFront)"/>
+    <!-- Winding Ruta path -->
+    <path d="M175 191c-14 22-15 34 9 46 14 7 17 17 12 29h38c-1-22-11-34-31-40-19-6-28-18-28-35Z" fill="#FFFFFF" fill-opacity="0.82"/>
+  </g>
+  <path d="M110 264V130a76 76 0 0 1 152 0v134H110Z" stroke="#FFFFFF" stroke-width="2"/>
+
+  <!-- Glass Plinth Steps -->
+  <rect x="78" y="263" width="216" height="9" rx="4.5" fill="#FFFFFF" fill-opacity="0.82" stroke="#E0E7FF"/>
+  <rect x="66" y="272" width="240" height="9" rx="4.5" fill="#EEF2FF" fill-opacity="0.9" stroke="#C7D2FE"/>
+
+  <!-- Left Botanical Glass Planter -->
+  <path d="M35 227c17-6 39-5 51 0l-7 47c-1 11-35 11-37 0l-7-47Z" fill="#FFFFFF" fill-opacity="0.78" stroke="#FFFFFF" stroke-width="1.8"/>
+  <path d="M60 229c2-34-3-63-15-89m16 71c10-26 16-38 29-49" stroke="#0F766E" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M49 160c-19 0-29-13-30-29 21-1 31 11 30 29Zm7 25c-21 1-35-10-38-28 24-1 36 10 38 28Zm5 18c-1-21 11-34 30-37-1 20-10 32-30 37Zm-4-32c-4-21 6-38 22-45 6 20-3 36-22 45Z" fill="url(#leafGrad)" fill-opacity="0.88"/>
+
+  <!-- Right Floating Glass Check Pill -->
+  <g transform="rotate(9 292 152)" filter="url(#softDrop)">
+    <rect x="258" y="126" width="68" height="52" rx="16" fill="#FFFFFF" fill-opacity="0.86" stroke="#FFFFFF" stroke-width="2"/>
+    <circle cx="292" cy="152" r="16" fill="#10B981" fill-opacity="0.16"/>
+    <path d="m283 152 6.5 6.5L302 146" stroke="#059669" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Floating Liquid Glass "¡Hola!" Speech Card -->
+  <g transform="rotate(-6 96 98)" filter="url(#softDrop)">
+    <rect x="18" y="54" width="154" height="84" rx="22" fill="url(#glassCard)" stroke="#FFFFFF" stroke-width="2.2"/>
+    <path d="m124 136 8 17 13-19" fill="#EEF2FF" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
+    <text x="95" y="109" font-family="'Manrope', -apple-system, BlinkMacSystemFont, sans-serif" font-weight="800" font-size="38" letter-spacing="-1.2" fill="url(#holaInk)" text-anchor="middle">¡Hola!</text>
+  </g>
+
+  <!-- Sparkles -->
+  <path d="m312 106 2.2-7.5 2.2 7.5 7.5 2.2-7.5 2.2-2.2 7.5-2.2-7.5-7.5-2.2 7.5-2.2ZM48 44l1.8-6 1.8 6 6 1.8-6 1.8-1.8 6-1.8-6-6-1.8 6-1.8Z" fill="#6366F1" fill-opacity="0.65"/>
 </svg>

@@ -1,0 +1,13 @@
+{
+  "name": "ruta-spanish-learning",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Ruta — персональное PWA-приложение для изучения испанского языка (A1–C2) с облачной синхронизацией",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "build": "node tests/build-legacy.cjs"
+  }
+}

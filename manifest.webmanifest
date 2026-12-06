@@ -1,0 +1,54 @@
+{
+  "id": "./",
+  "name": "Ruta — Испанский шаг за шагом",
+  "short_name": "Ruta Español",
+  "description": "Персональный курс испанского языка A1–C2 с озвучкой, карточками, практикой и облачной синхронизацией.",
+  "lang": "ru",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#EEF2FF",
+  "theme_color": "#EEF2FF",
+  "categories": ["education"],
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Продолжить курс A1",
+      "short_name": "Курс A1",
+      "url": "./#/course/A1",
+      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Повторить карточки",
+      "short_name": "Карточки",
+      "url": "./#/review",
+      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Практика и спряжения",
+      "short_name": "Практика",
+      "url": "./#/practice",
+      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}
