@@ -18,6 +18,13 @@ const ROOT = __dirname;
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT, '.data'));
 const DB_FILE = path.join(DATA_DIR, 'users.json');
 const MASTER_TOKEN = process.env.SYNC_MASTER_TOKEN || '';
+// Only browser assets are public. Never serve progress, Git metadata or server sources.
+const PUBLIC_FILES = new Set([
+  '/index.html', '/styles.css', '/app.js', '/sw.js', '/manifest.webmanifest',
+  '/spanish-app/index.html', '/assets/course-data.js', '/assets/favicon.svg',
+  '/assets/hola-illustration.svg', '/assets/icon-192.png', '/assets/icon-512.png',
+  '/assets/fonts/manrope.ttf', '/assets/fonts/OFL.txt'
+]);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -39,8 +46,10 @@ function ensureDb() {
 
 function readDb() {
   ensureDb();
-  try { return JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); }
-  catch { return {}; }
+  // Fail closed if the store is corrupt instead of silently replacing existing data.
+  const db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  if (!db || typeof db !== 'object' || Array.isArray(db)) throw new Error('Invalid sync database');
+  return Object.assign(Object.create(null), db);
 }
 
 function writeDb(db) {
@@ -86,8 +95,10 @@ function handleSync(req, res) {
       if (!user || user.length < 2) return sendJson(res, 400, { ok: false, error: 'Укажите логин (минимум 2 символа).' });
       if (!token || token.length < 4) return sendJson(res, 400, { ok: false, error: 'Укажите пароль или токен (минимум 4 символа).' });
 
-      const db = readDb();
-      const record = db[user] || null;
+      let db;
+      try { db = readDb(); }
+      catch (err) { console.error('Sync storage error:', err.message); return sendJson(res, 500, {ok: false, error: 'Не удалось прочитать хранилище синхронизации.'}); }
+      const record = Object.hasOwn(db, user) ? db[user] : null;
       const passHash = hashPassword(user, token);
 
       if (!record && MASTER_TOKEN && token !== MASTER_TOKEN) {
@@ -110,7 +121,8 @@ function handleSync(req, res) {
           device: String(body.device || 'web').slice(0, 60),
           state: body.state
         };
-        writeDb(db);
+        try { writeDb(db); }
+        catch (err) { console.error('Sync storage error:', err.message); return sendJson(res, 500, {ok: false, error: 'Не удалось сохранить данные синхронизации.'}); }
         return sendJson(res, 200, { ok: true, saved: true, updatedAt, state: body.state });
       }
 
@@ -177,16 +189,20 @@ function startTelegramBotIfConfigured() {
 }
 
 const server = http.createServer((req, res) => {
-  const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  let urlPath;
+  try { urlPath = decodeURIComponent((req.url || '/').split('?')[0]); }
+  catch { res.writeHead(400, {'Content-Type': 'text/plain; charset=utf-8'}); return res.end('Bad request'); }
   if (urlPath === '/api/sync') return handleSync(req, res);
   if (urlPath === '/healthz') return sendJson(res, 200, { ok: true });
-
-  let rel = urlPath === '/' ? '/index.html' : urlPath;
-  const safePath = path.resolve(ROOT, '.' + rel);
-  if (!safePath.startsWith(ROOT)) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-    return res.end('Forbidden');
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, {'Allow': 'GET, HEAD'}); return res.end('Method not allowed');
   }
+  const rel = urlPath === '/' ? '/index.html' : urlPath;
+  if (!PUBLIC_FILES.has(rel)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('Not found');
+  }
+  const safePath = path.join(ROOT, rel);
 
   fs.readFile(safePath, (err, data) => {
     if (err) {
@@ -197,13 +213,14 @@ const server = http.createServer((req, res) => {
       'Content-Type': MIME[path.extname(safePath)] || 'application/octet-stream',
       'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
       'Pragma': 'no-cache',
-      'Expires': '0'
+      'Expires': '0',
+      'Permissions-Policy': 'microphone=*'
     });
     res.end(data);
   });
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Ruta Español listening on http://${HOST}:${PORT}`);
+  console.log(`Ruta Español listening on http://${HOST}:${server.address().port}`);
   startTelegramBotIfConfigured();
 });
